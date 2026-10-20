@@ -1,8 +1,16 @@
 # BeamHold
 
+Von **[oberortm](https://github.com/oberortm)** · [MIT-Lizenz](LICENSE)
+
 Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.5**, minimalistische Oberfläche.
 
 Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen im System auf **Erweitern** stehen, damit BeamHold das Beamerbild unabhängig vom Laptop anhalten kann.
+
+## Projektstatus
+
+Version 0.1.3 wurde vom Autor unter Windows mit einem EPSON-Beamer für Spiegelung und Freeze bestätigt. Die aktuelle Version 0.1.5 zeichnet zusätzlich den Mauszeiger direkt in die Videobilder ein; ihr abschließender Beamer-Test steht noch aus. 33 lokale Windows-Tests und ein Test des Windows-Pakets bestehen. Arch und NixOS haben Paketdateien, sind aber noch nicht praktisch validiert. Details: [TESTREPORT.md](TESTREPORT.md).
+
+Die sechs Entwicklungsstände haben jeweils einen eigenen Commit. Für 0.1.0 und 0.1.1 sind nur Artefakt-Nachweise erhalten; vollständige Quellstände beginnen mit 0.1.2. Die Historie wurde nachträglich importiert, ohne rückdatierte Commits. Siehe [Versionshistorie](CHANGELOG.md) und [Archivnachweise](history/README.md).
 
 ### Änderung in 0.1.5
 
@@ -18,9 +26,26 @@ Die native Fensterposition wird vor dem Anzeigen ausdrücklich auf den Beamer ge
 
 Die echte Ausgabe öffnet sich erst mit dem ersten aufgenommenen Bild. Der Bedienbildschirm darf nicht als Beamer gewählt werden; die tatsächliche Fensterplatzierung wird geprüft. Unter Windows und X11 verwendet die Ausgabe ein rahmenloses Fenster in Monitorgröße. Stoppen schließt die Ausgabe vollständig. Nach dem Anschluss eines zweiten Monitors wird dieser als Ausgabe vorgeschlagen, wenn vorher nur ein Bildschirm vorhanden war.
 
-## Windows: direkt starten
+## Windows: aus dem Repository starten
 
-Im mitgelieferten Windows-Paket `BeamHold.exe` öffnen. Den gesamten Ordner einschließlich `_internal` zusammenlassen. Python muss dafür nicht installiert sein. Das Paket ist nicht digital signiert.
+Python 3.11 oder neuer installieren, dieses Repository klonen und im Projektordner PowerShell öffnen:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m beamhold
+```
+
+Für eine eigenständige EXE:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pyinstaller
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm packaging/BeamHold.spec
+```
+
+Das Ergebnis liegt unter `dist/BeamHold/BeamHold.exe`. Den gesamten Ordner einschließlich `_internal` zusammenlassen. Das Repository enthält Quellcode, keine vorgefertigten Windows-Binärdateien. Informationen zu den Bibliothekslizenzen stehen in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Verwendung
 
 1. HDMI anschließen und in den Anzeigeeinstellungen **Erweitern** auswählen.
 2. BeamHold auf dem Laptop öffnen. In BeamHold den Laptop als **Quelle** und den Beamer als **Beamer** auswählen.
@@ -159,3 +184,9 @@ Windows-Paket erstellen: `packaging/build-windows.ps1` in einer Python-Umgebung 
 - [XDG ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html)
 
 Quellcode: MIT. Abhängigkeiten haben eigene Lizenzen; siehe `THIRD_PARTY.md`.
+
+## Verwenden, verändern und weiterentwickeln
+
+Du darfst BeamHold nach den Bedingungen der [MIT-Lizenz](LICENSE) verwenden, verändern, weitergeben und auch kommerziell nutzen. Bei Weitergabe des Codes oder wesentlicher Teile müssen der Copyright-Hinweis **Copyright (c) 2026 oberortm** und der vollständige Lizenzhinweis erhalten bleiben.
+
+Ein zusätzlicher sichtbarer Hinweis „Based on BeamHold by oberortm“ mit Link zu diesem Repository ist willkommen, aber keine zusätzliche Lizenzpflicht. Hinweise für Beiträge stehen in [CONTRIBUTING.md](CONTRIBUTING.md).
