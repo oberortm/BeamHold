@@ -1,12 +1,151 @@
 # BeamHold
 
-Local projector mirroring with a freeze shortcut, by [oberortm](https://github.com/oberortm).
+Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.2**, minimalistische Oberfläche.
 
-This first historical commit documents version 0.1.0. Its original source snapshot
-was not retained. Later commits import the preserved source archives; use the
-current main branch for the application.
+Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen im System auf **Erweitern** stehen, damit BeamHold das Beamerbild unabhängig vom Laptop anhalten kann.
 
-The history is assembled retrospectively from preserved artifacts. Commit dates
-are import dates, not invented original development dates. See `history/`.
+### Änderung in 0.1.2
 
-MIT licensed. Preserve the copyright and license notice when redistributing.
+Die echte Ausgabe öffnet sich erst mit dem ersten aufgenommenen Bild. Der Bedienbildschirm darf nicht als Beamer gewählt werden; die tatsächliche Fensterplatzierung wird geprüft. Unter Windows und X11 verwendet die Ausgabe ein rahmenloses Fenster in Monitorgröße. Stoppen schließt die Ausgabe vollständig. Nach dem Anschluss eines zweiten Monitors wird dieser als Ausgabe vorgeschlagen, wenn vorher nur ein Bildschirm vorhanden war.
+
+## Windows: direkt starten
+
+Im mitgelieferten Windows-Paket `BeamHold.exe` öffnen. Den gesamten Ordner einschließlich `_internal` zusammenlassen. Python muss dafür nicht installiert sein. Das Paket ist nicht digital signiert.
+
+1. HDMI anschließen und in den Anzeigeeinstellungen **Erweitern** auswählen.
+2. BeamHold auf dem Laptop öffnen. In BeamHold den Laptop als **Quelle** und den Beamer als **Beamer** auswählen.
+3. Gewünschte Tastenkombination eintragen und **Übernehmen** drücken. Standard: **Strg+Alt+F**. Erst bei „Global aktiv“ ist sie registriert.
+4. **Starten** drücken und die App minimieren. Der Beamer zeigt den Laptop-Bildschirm.
+5. Shortcut drücken: **Standbild**. Erst danach zu privaten Mitschriften wechseln.
+6. Zuerst zur gewünschten Präsentation zurückwechseln, dann den Shortcut nochmals drücken: **Live**.
+
+**Demo ohne Beamer** öffnet ein bewegtes Testbild mit Uhr. Es nimmt deinen Bildschirm nicht auf. Du kannst Freeze, Fortsetzen und Schwarzbild damit testen.
+
+**Schwarz** macht die Ausgabe schwarz. **Stoppen** beendet die Bildschirmaufnahme und schließt das Ausgabefenster. Beim Beenden der App wird auch das Ausgabefenster geschlossen. Dann erscheint wieder der normale erweiterte Desktop.
+
+## Linux: Arch
+
+Die Systempakete bevorzugen, damit Qt, FFmpeg und die Grafiktreiber zueinander passen:
+
+```sh
+sudo pacman -S --needed python pyside6 qt6-multimedia-ffmpeg qt6-wayland python-dbus-next python-xlib python-build python-installer python-setuptools python-wheel
+```
+
+Im entpackten **BeamHold-Quellordner**:
+
+```sh
+cp packaging/PKGBUILD ./PKGBUILD
+makepkg -si
+beamhold
+```
+
+Alternativ ohne Paketinstallation, nach Installation der Abhängigkeiten:
+
+```sh
+python -m beamhold
+```
+
+Wayland benötigt außerdem laufendes PipeWire und einen zum Desktop passenden XDG-Desktop-Portal-Dienst. Unter KDE ist das normalerweise `xdg-desktop-portal-kde`, unter GNOME `xdg-desktop-portal-gnome`. Diese Dienste gehören zur Desktop-Konfiguration; BeamHold verändert sie nicht.
+
+## Linux: NixOS
+
+Ein Nix-Paket und eine Flake liegen bei. Im Quellordner:
+
+```sh
+nix run .
+```
+
+Oder als Paket in einer bestehenden `configuration.nix` (Ordner vorher an einen festen Ort kopieren):
+
+```nix
+{ pkgs, ... }:
+{
+  environment.systemPackages = [
+    (pkgs.callPackage /absoluter/pfad/zu/BeamHold {})
+  ];
+}
+```
+
+Bei Wayland müssen PipeWire und die Portal-Dienste für den verwendeten Desktop eingerichtet sein. Bestehende Desktop-Einstellungen weiterverwenden. Für ein KDE-System ohne bereits aktivierte Dienste ist typischerweise relevant:
+
+```nix
+services.pipewire.enable = true;
+xdg.portal.enable = true;
+xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-kde ];
+```
+
+Das Beispiel nur in die eigene Konfiguration integrieren, wenn es dort noch nicht durch KDE oder andere Module abgedeckt wird. Für andere Desktops den passenden Portal-Dienst verwenden. Die Flake erzeugt beim ersten Aufruf ihre `flake.lock`; diese für spätere reproduzierbare Builds aufbewahren. Der Nix-Build wurde in dieser Umgebung nicht ausgeführt.
+
+## KDE, GNOME, Hyprland und andere Desktops
+
+Die App ist nicht an KDE gebunden:
+
+- **Windows:** `RegisterHotKey` registriert die gewählte Kombination systemweit.
+- **Linux/X11:** Die Kombination wird direkt über X11 registriert. Kein Root-Zugriff nötig.
+- **Linux/Wayland:** Bildschirmaufnahme über Qt, PipeWire und das ScreenCast-Portal; Shortcut über das GlobalShortcuts-Portal. Der Desktop zeigt dafür Freigabe-/Auswahldialoge. Die vom Desktop tatsächlich zugewiesene Kombination erscheint in der App.
+
+**Es gibt keine Zusicherung für jeden beliebigen Linux-Desktop.** Der Desktop muss Bildschirmfreigabe unterstützen und die Vollbildausgabe auf dem gewählten Monitor erlauben. Qt bezeichnet seine Wayland-Bildschirmaufnahme als experimentell. Die Quelle muss dort im Systemdialog ausgewählt werden; die App kann nicht prüfen, ob du dort versehentlich den Beamer gewählt hast. Immer den Laptop auswählen.
+
+Wenn der Desktop das GlobalShortcuts-Portal nicht unterstützt, in seinen Tastenkürzel-Einstellungen eine Kombination mit diesem Befehl verknüpfen:
+
+```sh
+beamhold --toggle
+```
+
+Bei Start aus dem Quellordner stattdessen beispielsweise:
+
+```sh
+/usr/bin/python /absoluter/pfad/zu/BeamHold/packaging/launch.py --toggle
+```
+
+Für diesen direkten Quellstart müssen die Python-/Qt-Abhängigkeiten installiert sein. Eine Desktop-Bindung kann mit `beamhold --no-hotkey` kombiniert werden, damit nicht zusätzlich die Portal-Registrierung startet.
+
+Weitere lokale Befehle:
+
+```sh
+beamhold --freeze   # nur einfrieren, nicht umschalten
+beamhold --live     # bewusst wieder live
+beamhold --black    # schwarz schalten
+beamhold --status   # JSON-Status, keine Bilddaten
+beamhold --show     # Steuerfenster öffnen
+beamhold --quit     # App beenden, Ausgabefenster schließen
+```
+
+Die Befehle steuern nur die bereits laufende Instanz desselben Benutzers. Es wird kein TCP-Port geöffnet. Ein erneuter normaler App-Start öffnet die vorhandene Instanz.
+
+## Verzögerung und Grenzen
+
+BeamHold verwendet lokale Bildschirmaufnahme und direkte Videoausgabe. Es gibt keinen Netzwerkstream, Encoder oder absichtlich hinzugefügten Puffer. Neue Bilder werden in einer einzelnen Mailbox zusammengefasst, statt eine Warteschlange aufzubauen. Auf Qt-Versionen mit entsprechender API wird die Aufnahme auf höchstens 60 FPS begrenzt; die tatsächlich mögliche Rate hängt von Display, Desktop und Hardware ab.
+
+Freeze hält eine eigene Pixelkopie des zuletzt an die Ausgabe übergebenen Bildes. Die Bildschirmaufnahme läuft intern weiter, sodass beim Fortsetzen direkt auf das neueste Bild gewechselt werden kann. Es werden keine Screenshots oder Videos gespeichert. Die Anzeige „neue Bilder/s“ kann auf einem unveränderten Desktop auf 0 sinken; das ist je nach Aufnahmeverfahren normal.
+
+Eine bestimmte Ende-zu-Ende-Latenz oder ein exakt zur Tastendruckzeit bereits am Beamer ausgelesenes Bild ist nicht garantiert. Windows-/Desktop-Ausgabe, GPU und Beamer haben eigene Zeitabläufe. HDMI-Signale werden nicht hardwareseitig angehalten; die App zeigt ein Standbild in einem eigenen Vollbildfenster.
+
+- **Zwei getrennte Displays erforderlich.** Im Duplizieren-Modus können Laptop und Beamer nicht unabhängig dargestellt werden.
+- Audio wird nicht eingefroren oder umgeleitet. Vorhandene HDMI-Audioausgabe kann weiterlaufen.
+- Aufnahmefehler schwärzen das Ausgabefenster. Displayänderungen stoppen die Aufnahme und erfordern einen Neustart der Projektion.
+- Ein Absturz, das Schließen des Ausgabefensters, Sperrbildschirm, Systemdialoge oder überlagernde Fenster können den erweiterten Desktop sichtbar machen. Das ist kein Sicherheitsmechanismus für vertrauliche Daten. Vor dem ersten echten Einsatz mit unkritischen Fenstern am Beamer prüfen.
+- Geschützte Videoinhalte können vom Betriebssystem als Schwarzbild geliefert werden. HDR, Skalierung, mehrere GPUs und unterschiedliche Bildschirmauflösungen benötigen Tests am Zielgerät.
+
+## Entwicklung und Tests
+
+Python 3.11 oder neuer, Qt/PySide6 6.8 oder neuer:
+
+```sh
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux: source .venv/bin/activate
+python -m pip install -e '.[test]'
+python -m pytest -q
+python -m beamhold --demo
+```
+
+Windows-Paket erstellen: `packaging/build-windows.ps1` in einer Python-Umgebung ausführen. Der genaue ausgeführte Testumfang steht in **TESTREPORT.md**. Arch-/NixOS-Paketdateien sind mitgeliefert, aber noch nicht auf einem echten Linux-Desktop validiert.
+
+## Technische Quellen
+
+- [Qt QScreenCapture und Plattformgrenzen](https://doc.qt.io/qt-6/qscreencapture.html)
+- [XDG GlobalShortcuts](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)
+- [XDG ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html)
+
+Quellcode: MIT. Abhängigkeiten haben eigene Lizenzen; siehe `THIRD_PARTY.md`.

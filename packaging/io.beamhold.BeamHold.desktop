@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=BeamHold
+Comment=Beamer-Bild live zeigen und per Hotkey einfrieren
+Exec=beamhold
+Icon=io.beamhold.BeamHold
+Terminal=false
+Categories=AudioVideo;Presentation;
+StartupWMClass=BeamHold

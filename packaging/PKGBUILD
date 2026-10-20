@@ -1,0 +1,25 @@
+# Build from the supplied source folder. Copy this PKGBUILD into that folder first.
+pkgname=beamhold
+pkgver=0.1.2
+pkgrel=1
+pkgdesc='Local projector mirroring with a freeze hotkey'
+arch=('any')
+license=('MIT')
+depends=('python' 'pyside6' 'qt6-multimedia-ffmpeg' 'python-dbus-next' 'python-xlib' 'qt6-wayland')
+makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+optdepends=('pipewire: Wayland screen capture' 'xdg-desktop-portal: Wayland screen and shortcut permissions')
+source=()
+sha256sums=()
+
+build() {
+  cd "$startdir"
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd "$startdir"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 packaging/io.beamhold.BeamHold.desktop "$pkgdir/usr/share/applications/io.beamhold.BeamHold.desktop"
+  install -Dm644 packaging/io.beamhold.BeamHold.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.beamhold.BeamHold.svg"
+}
