@@ -7,7 +7,7 @@ from PySide6.QtCore import QPoint, QRect, QSize
 from PySide6.QtGui import QImage, QColor
 from PySide6.QtMultimedia import QVideoFrame
 from PySide6.QtWidgets import QApplication
-from beamhold.cursor import CursorSample, cursor_rect, CursorOverlay
+from beamhold.cursor import CursorSample, cursor_rect, CursorCompositor
 from beamhold.app import MainWindow
 
 
@@ -34,39 +34,57 @@ def test_cursor_letterbox_and_negative_monitor_origin():
                        QSize(1280, 1024), QRect(0, 0, 1920, 1080)) is None
 
 
-def test_cursor_freezes_resumes_and_hides_on_black():
+def test_cursor_pixels_freeze_resume_and_black_with_the_video():
     app = QApplication.instance() or QApplication([])
     window = MainWindow(no_hotkey=True)
     window.begin(demo=True)
     window.demo = False
     screen = app.primaryScreen()
     window.source_screen = window.target_screen = screen
-    window.projector.cursor_overlay = CursorOverlay(window.projector)
     image = QImage(800, 800, QImage.Format.Format_RGB32)
     image.fill(QColor("white"))
-    window.mailbox.put(QVideoFrame(image))
-    window.on_frame()
     current = [sample(screen.geometry().topLeft() + QPoint(100, 100))]
     window.cursor_reader = SimpleNamespace(sample=lambda: current[0])
-    window.update_cursor()
-    overlay = window.projector.cursor_overlay
-    assert overlay.isVisible()
-    original = QRect(overlay.geometry())
+    window.mailbox.put(QVideoFrame(image))
+    window.on_frame()
+    def output():
+        return window.projector.video.videoSink().videoFrame().toImage()
+    assert output().pixelColor(100, 100) == QColor("red")
     window.freeze()
     current[0] = sample(screen.geometry().topLeft() + QPoint(200, 200), "blue")
+    image.fill(QColor("yellow"))
+    window.mailbox.put(QVideoFrame(image))
+    window.on_frame()
     window.update_cursor()
-    assert overlay.geometry() == original
-    assert overlay.image.pixelColor(0, 0) == QColor("red")
+    assert output().pixelColor(100, 100) == QColor("red")
+    assert output().pixelColor(200, 200) == QColor("white")
     window.live()
-    assert overlay.geometry() != original
-    assert overlay.image.pixelColor(0, 0) == QColor("blue")
+    assert output().pixelColor(100, 100) == QColor("yellow")
+    assert output().pixelColor(200, 200) == QColor("blue")
     window.black()
-    assert not overlay.isVisible()
+    assert output().pixelColor(0, 0) == QColor("black")
     window.live()
-    assert overlay.isVisible()
+    assert output().pixelColor(200, 200) == QColor("blue")
     window.stop()
-    assert not overlay.isVisible()
+    assert window.projector is None
     window.close()
+
+
+def test_cursor_moves_on_static_frame_without_trails_or_mutating_input():
+    image = QImage(800, 800, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    composer = CursorCompositor()
+    composer.receive(QVideoFrame(image))
+    source = QRect(0, 0, 800, 800)
+    first = composer.compose(sample(QPoint(100, 100)), source).toImage()
+    second = composer.compose(sample(QPoint(200, 200)), source).toImage()
+    assert first.pixelColor(100, 100) == QColor("red")
+    assert second.pixelColor(100, 100) == QColor("white")
+    assert second.pixelColor(200, 200) == QColor("red")
+    assert image.pixelColor(100, 100) == QColor("white")
+    cleared = composer.compose(None, source).toImage()
+    assert cleared.pixelColor(200, 200) == QColor("white")
+    assert composer.compose(None, source) is None
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows system cursor bitmaps")

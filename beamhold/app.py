@@ -11,7 +11,7 @@ import time
 os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
 
 from PySide6.QtCore import (Qt, QObject, Signal, Slot, QTimer, QSettings,
-                           QStandardPaths, QLockFile, QCoreApplication, QPoint, QRect)
+                           QStandardPaths, QLockFile, QCoreApplication)
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
                           QPixmap, QAction, QGuiApplication)
 from PySide6.QtMultimedia import QMediaCaptureSession, QScreenCapture, QVideoSink, QVideoFrame
@@ -25,7 +25,7 @@ from . import __version__
 from .model import Mode, ProjectionState
 from .hotkeys import HotkeyService, parse_shortcut
 from .control import SERVER_NAME, COMMANDS, send_command
-from .cursor import CursorOverlay, cursor_provider
+from .cursor import CursorCompositor, cursor_provider
 
 APP_ID = "io.beamhold.BeamHold"
 
@@ -99,7 +99,6 @@ class Projector(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.video)
         self.setCursor(Qt.CursorShape.BlankCursor)
-        self.cursor_overlay = CursorOverlay(self) if sys.platform == "win32" and not demo else None
 
     def show_on(self, screen, protected_screen):
         self.target_screen = screen
@@ -152,15 +151,11 @@ class Projector(QWidget):
         self.video.videoSink().setVideoFrame(frame)
 
     def black(self):
-        if self.cursor_overlay:
-            self.cursor_overlay.hide()
         image = QImage(16, 9, QImage.Format.Format_RGB32)
         image.fill(Qt.GlobalColor.black)
         self.display(QVideoFrame(image))
 
     def closeEvent(self, event):
-        if self.cursor_overlay:
-            self.cursor_overlay.close()
         self.closed.emit()
         super().closeEvent(event)
 
@@ -234,6 +229,7 @@ class MainWindow(QMainWindow):
         self.demo_timer.timeout.connect(self.demo_frame)
         self.hotkey = HotkeyService(self)
         self.cursor_reader = cursor_provider()
+        self.cursor_compositor = CursorCompositor()
         self.cursor_timer = QTimer(self)
         self.cursor_timer.setInterval(16)
         self.cursor_timer.timeout.connect(self.update_cursor)
@@ -513,6 +509,14 @@ class MainWindow(QMainWindow):
         if frame is None or not self.projector:
             return
         previous = self.state.mode
+        if self.cursor_reader and not self.demo:
+            self.cursor_compositor.receive(frame)
+            if self.state.mode in (Mode.STARTING, Mode.LIVE):
+                try:
+                    frame = self.compose_cursor()
+                except RuntimeError as exc:
+                    self.fail(str(exc))
+                    return
         output = self.state.receive(frame)
         self.frames += 1
         if self.first_frame_at is None:
@@ -532,17 +536,20 @@ class MainWindow(QMainWindow):
         return QVideoFrame(image.copy())
 
     def update_cursor(self):
-        # In frozen mode the last cursor bitmap and position remain untouched.
         if (self.state.mode != Mode.LIVE or self.demo or not self.cursor_reader
                 or not self.projector or not self.projector.isVisible()
-                or not self.projector.cursor_overlay
                 or self.source_screen not in QGuiApplication.screens()):
             return
-        video = self.projector.video
-        bounds = QRect(video.mapToGlobal(QPoint(0, 0)), video.size())
-        self.projector.cursor_overlay.present(
-            self.cursor_reader.sample(), self.source_screen,
-            self.state.presented.size(), bounds, self.target_screen)
+        try:
+            frame = self.compose_cursor()
+            if frame is not None:
+                self.projector.display(self.state.receive(frame))
+        except RuntimeError as exc:
+            self.fail(str(exc))
+
+    def compose_cursor(self, force=False):
+        return self.cursor_compositor.compose(
+            self.cursor_reader.sample(), self.source_screen.geometry(), force)
 
     def freeze(self):
         try:
@@ -553,6 +560,13 @@ class MainWindow(QMainWindow):
         self.update_ui()
 
     def live(self):
+        if (self.state.mode in (Mode.FROZEN, Mode.BLACK) and self.cursor_reader
+                and not self.demo and self.cursor_compositor.frame is not None):
+            try:
+                self.state.latest = self.compose_cursor(force=True)
+            except RuntimeError as exc:
+                self.fail(str(exc))
+                return
         output = self.state.live()
         if output is not None and self.projector:
             self.projector.display(output)
@@ -573,6 +587,7 @@ class MainWindow(QMainWindow):
 
     def release_capture(self):
         self.demo_timer.stop()
+        self.cursor_compositor.reset()
         if self.capture:
             capture, session, sink = self.capture, self.session, self.sink
             self.capture = self.session = self.sink = None
@@ -654,7 +669,8 @@ class MainWindow(QMainWindow):
                 "source": screen_data(self.source_screen), "target": screen_data(self.target_screen),
                 "output_screen": screen_data(self.projector.screen()) if self.projector else None,
                 "output_visible": bool(self.projector and self.projector.isVisible()),
-                "cursor_visible": bool(self.projector and self.projector.cursor_overlay and self.projector.cursor_overlay.isVisible())}
+                "cursor_embedded": bool(self.cursor_reader and not self.demo),
+                "cursor_visible": self.cursor_compositor.cursor_visible and self.state.mode in (Mode.LIVE, Mode.FROZEN)}
 
     def command(self, cmd):
         actions = {"toggle": self.toggle, "freeze": self.freeze, "live": self.live, "black": self.black, "show": self.show_panel}
@@ -742,7 +758,13 @@ def main(argv=None):
     instance_lock = QLockFile(str(lockdir / (SERVER_NAME + ".lock")))
     instance_lock.setStaleLockTime(0)
     if not instance_lock.tryLock(0):
-        if send_command("show") is None:
+        running = send_command("status")
+        if running and running.get("ok") and running.get("version") != __version__:
+            QMessageBox.warning(None, "Andere BeamHold-Version läuft",
+                                f"Du hast BeamHold {__version__} geöffnet, aber eine andere Version läuft noch "
+                                f"({running.get('version', 'alter Test-Build')}).\n\n"
+                                "Bitte die laufende BeamHold-App beenden und diese Version erneut öffnen.")
+        elif send_command("show") is None:
             QMessageBox.warning(None, "BeamHold", "Eine Instanz startet bereits oder antwortet nicht.")
         return 0
     window = MainWindow(args.no_hotkey)

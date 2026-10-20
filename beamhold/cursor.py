@@ -1,14 +1,10 @@
-"""Windows cursor capture and a small, input-transparent projection overlay.
-
-Only the cursor bitmap is copied; video frames stay on the fast video path.
-Other platforms retain their capture backend's cursor handling.
-"""
+"""Windows cursor capture and composition into the transmitted video pixels."""
 import sys
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPoint, QRectF, Qt
+from PySide6.QtCore import QPoint, QRectF, QRect
 from PySide6.QtGui import QCursor, QImage, QPainter
-from PySide6.QtWidgets import QWidget
+from PySide6.QtMultimedia import QVideoFrame
 
 
 @dataclass
@@ -154,44 +150,42 @@ def cursor_rect(sample, source_rect, frame_size, output_rect):
             QRectF(left, top, width, height))
 
 
-class CursorOverlay(QWidget):
-    def __init__(self, owner):
-        super().__init__(owner, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.WindowStaysOnTopHint
-                         | Qt.WindowType.WindowTransparentForInput
-                         | Qt.WindowType.WindowDoesNotAcceptFocus)
-        self.setWindowTitle("BeamHold · Mauszeiger")
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setStyleSheet("background: transparent;")
-        self.image = QImage()
-        self.draw_rect = QRectF()
+class CursorCompositor:
+    def __init__(self):
+        self.reset()
 
-    def present(self, sample, source_screen, frame_size, output_rect, target_screen):
-        mapped = cursor_rect(sample, source_screen.geometry(), frame_size, output_rect) if sample else None
-        if mapped is None:
-            self.hide()
-            return
-        full_rect, video_rect = mapped
-        visible_rect = full_rect.intersected(video_rect).toAlignedRect()
-        if visible_rect.isEmpty():
-            self.hide()
-            return
-        self.image = sample.image
-        self.draw_rect = full_rect.translated(-visible_rect.x(), -visible_rect.y())
-        if self.windowHandle() is None:
-            self.setScreen(target_screen)
-            self.winId()
-        self.windowHandle().setScreen(target_screen)
-        self.setGeometry(visible_rect)
-        self.windowHandle().setGeometry(visible_rect)
-        self.update()
-        if not self.isVisible():
-            self.show()
-            self.raise_()
+    def reset(self):
+        self.frame = None
+        self.base = None
+        self.key = object()
+        self.cursor_visible = False
 
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawImage(self.draw_rect, self.image)
+    def receive(self, frame):
+        self.frame = frame
+        self.base = None
+        self.key = object()
+
+    def compose(self, sample, source_rect, force=False):
+        if self.frame is None:
+            return None
+        if sample is not None and not source_rect.contains(sample.position):
+            sample = None
+        key = (sample.position.x(), sample.position.y(), sample.hotspot.x(),
+               sample.hotspot.y(), sample.image.cacheKey()) if sample else None
+        if not force and key == self.key:
+            return None
+        if self.base is None:
+            self.base = self.frame.toImage()
+            if self.base.isNull():
+                raise RuntimeError("Bild für die Mauszeiger-Darstellung konnte nicht gelesen werden.")
+        if sample:
+            image = self.base.copy()
+            mapped, _ = cursor_rect(sample, source_rect, image.size(), QRect(QPoint(), image.size()))
+            painter = QPainter(image)
+            painter.drawImage(mapped, sample.image)
+            painter.end()
+        else:
+            image = self.base
+        self.key = key
+        self.cursor_visible = sample is not None
+        return QVideoFrame(image)

@@ -1,12 +1,14 @@
 # BeamHold
 
-Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.4**, minimalistische Oberfläche.
+Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.5**, minimalistische Oberfläche.
 
 Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen im System auf **Erweitern** stehen, damit BeamHold das Beamerbild unabhängig vom Laptop anhalten kann.
 
-### Änderung in 0.1.4
+### Änderung in 0.1.5
 
-Unter Windows wird der Mauszeiger einschließlich Form, Position und Hotspot zusätzlich auf der Ausgabe angezeigt. Eine kleine transparente Anzeige über dem Video vermeidet eine CPU-Kopie des gesamten Videobildes pro Mausbewegung. Das funktioniert auch bei unterschiedlichen Skalierungen und schwarzen Rändern. Beim Freeze bleibt der zuletzt angezeigte Zeiger stehen, beim Fortsetzen folgt er wieder der Maus. Außerhalb des Quellbildschirms, bei Schwarz und beim Stoppen wird er ausgeblendet.
+Unter Windows wird der Mauszeiger direkt in die übertragenen Videobilder eingezeichnet. Es gibt kein zusätzliches Cursor-Fenster. Quelle und Ausgabe werden wie in der am Beamer bestätigten Version 0.1.3 platziert. Freeze hält die Pixel einschließlich Zeiger fest; Fortsetzen zeigt den aktuellen Bildschirm mit aktueller Mausposition. Auf unverändertem Desktop wird das Bild bei Mausbewegungen aktualisiert, ohne alte Zeigerspuren zu hinterlassen.
+
+Die direkte Einzeichnung benötigt eine Bildumwandlung und CPU-Bildkopie. Im lokalen Test lagen diese Schritte einschließlich Cursor-Erfassung bei einem Median von 16,4 ms pro Bild; das ist keine Messung der gesamten Beamer-Latenz. Unter Windows wird beim Start außerdem geprüft, ob noch ein anderer BeamHold-Build läuft. Eine alte Instanz wird nicht mehr stillschweigend übernommen.
 
 Diese Ergänzung betrifft Windows. Unter Linux bleibt die Cursor-Darstellung des jeweiligen Aufnahme-Backends bestehen; eine neue Linux-Cursor-Erfassung ist in dieser Version nicht implementiert. Animierte Windows-Zeiger werden als statische Form dargestellt.
 

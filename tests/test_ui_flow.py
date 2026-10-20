@@ -57,6 +57,7 @@ def test_single_display_cannot_be_selected_as_both_source_and_projector():
 def test_real_output_waits_for_frame_and_stop_removes_window(monkeypatch):
     app = QApplication.instance() or QApplication([])
     window = MainWindow(no_hotkey=True)
+    window.cursor_reader = None  # This test isolates output placement, not capture.
     window.begin()
     projector = window.projector
     assert not projector.isVisible()
