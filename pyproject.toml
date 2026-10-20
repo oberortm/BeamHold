@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "beamhold"
 version = "0.1.5"
 description = "Local projector mirroring with a freeze hotkey"
+readme = "README.md"
+authors = [{name = "oberortm"}]
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
@@ -16,6 +18,11 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/oberortm/BeamHold"
+Repository = "https://github.com/oberortm/BeamHold"
+Issues = "https://github.com/oberortm/BeamHold/issues"
 
 [project.gui-scripts]
 beamhold = "beamhold.launcher:main"
