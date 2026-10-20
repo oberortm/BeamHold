@@ -1,8 +1,14 @@
 # BeamHold
 
-Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.3**, minimalistische Oberfläche.
+Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.4**, minimalistische Oberfläche.
 
 Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen im System auf **Erweitern** stehen, damit BeamHold das Beamerbild unabhängig vom Laptop anhalten kann.
+
+### Änderung in 0.1.4
+
+Unter Windows wird der Mauszeiger einschließlich Form, Position und Hotspot zusätzlich auf der Ausgabe angezeigt. Eine kleine transparente Anzeige über dem Video vermeidet eine CPU-Kopie des gesamten Videobildes pro Mausbewegung. Das funktioniert auch bei unterschiedlichen Skalierungen und schwarzen Rändern. Beim Freeze bleibt der zuletzt angezeigte Zeiger stehen, beim Fortsetzen folgt er wieder der Maus. Außerhalb des Quellbildschirms, bei Schwarz und beim Stoppen wird er ausgeblendet.
+
+Diese Ergänzung betrifft Windows. Unter Linux bleibt die Cursor-Darstellung des jeweiligen Aufnahme-Backends bestehen; eine neue Linux-Cursor-Erfassung ist in dieser Version nicht implementiert. Animierte Windows-Zeiger werden als statische Form dargestellt.
 
 ### Änderung in 0.1.3
 

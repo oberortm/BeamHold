@@ -2,7 +2,7 @@
 
 python3Packages.buildPythonApplication {
   pname = "beamhold";
-  version = "0.1.3";
+  version = "0.1.4";
   pyproject = true;
   src = lib.cleanSource ./.;
   build-system = [ python3Packages.setuptools ];

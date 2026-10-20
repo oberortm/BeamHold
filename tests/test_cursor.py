@@ -1,0 +1,93 @@
+import os
+import sys
+import pytest
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from types import SimpleNamespace
+from PySide6.QtCore import QPoint, QRect, QSize
+from PySide6.QtGui import QImage, QColor
+from PySide6.QtMultimedia import QVideoFrame
+from PySide6.QtWidgets import QApplication
+from beamhold.cursor import CursorSample, cursor_rect, CursorOverlay
+from beamhold.app import MainWindow
+
+
+def sample(point, color="red"):
+    image = QImage(32, 32, QImage.Format.Format_ARGB32)
+    image.fill(QColor(color))
+    return CursorSample(point, image, QPoint(4, 6))
+
+
+def test_cursor_maps_mixed_dpi_and_hotspot():
+    full, video = cursor_rect(sample(QPoint(768, 432)), QRect(0, 0, 1536, 864),
+                              QSize(1920, 1080), QRect(1920, 0, 1920, 1080))
+    assert full == QRect(2876, 534, 32, 32)
+    assert video == QRect(1920, 0, 1920, 1080)
+
+
+def test_cursor_letterbox_and_negative_monitor_origin():
+    full, video = cursor_rect(sample(QPoint(-640, 512)), QRect(-1280, 0, 1280, 1024),
+                              QSize(1280, 1024), QRect(0, 0, 1920, 1080))
+    assert video.x() == 285
+    assert full.x() + 4 * 1.0546875 == 960
+    assert full.y() + 6 * 1.0546875 == 540
+    assert cursor_rect(sample(QPoint(5, 5)), QRect(-1280, 0, 1280, 1024),
+                       QSize(1280, 1024), QRect(0, 0, 1920, 1080)) is None
+
+
+def test_cursor_freezes_resumes_and_hides_on_black():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    window.begin(demo=True)
+    window.demo = False
+    screen = app.primaryScreen()
+    window.source_screen = window.target_screen = screen
+    window.projector.cursor_overlay = CursorOverlay(window.projector)
+    image = QImage(800, 800, QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    window.mailbox.put(QVideoFrame(image))
+    window.on_frame()
+    current = [sample(screen.geometry().topLeft() + QPoint(100, 100))]
+    window.cursor_reader = SimpleNamespace(sample=lambda: current[0])
+    window.update_cursor()
+    overlay = window.projector.cursor_overlay
+    assert overlay.isVisible()
+    original = QRect(overlay.geometry())
+    window.freeze()
+    current[0] = sample(screen.geometry().topLeft() + QPoint(200, 200), "blue")
+    window.update_cursor()
+    assert overlay.geometry() == original
+    assert overlay.image.pixelColor(0, 0) == QColor("red")
+    window.live()
+    assert overlay.geometry() != original
+    assert overlay.image.pixelColor(0, 0) == QColor("blue")
+    window.black()
+    assert not overlay.isVisible()
+    window.live()
+    assert overlay.isVisible()
+    window.stop()
+    assert not overlay.isVisible()
+    window.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows system cursor bitmaps")
+@pytest.mark.parametrize("cursor_id", [32512, 32513, 32649])
+def test_windows_arrow_text_and_hand_have_visible_pixels_and_transparency(cursor_id):
+    from ctypes import wintypes
+    from beamhold.cursor import WindowsCursor
+    reader = WindowsCursor()
+    reader.user32.LoadCursorW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
+    reader.user32.LoadCursorW.restype = wintypes.HANDLE
+    handle = reader.user32.LoadCursorW(None, reader.ctypes.cast(cursor_id, wintypes.LPCWSTR))
+    shape = reader.IconInfo()
+    assert reader.user32.GetIconInfo(handle, reader.ctypes.byref(shape))
+    try:
+        image = reader.draw_cursor(handle, shape)
+        assert not image.isNull()
+        alpha = [image.pixelColor(x, y).alpha()
+                 for y in range(image.height()) for x in range(image.width())]
+        assert max(alpha) == 255
+        assert min(alpha) == 0
+    finally:
+        for bitmap in (shape.mask, shape.color):
+            if bitmap:
+                reader.gdi32.DeleteObject(bitmap)

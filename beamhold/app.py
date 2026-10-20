@@ -11,7 +11,7 @@ import time
 os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
 
 from PySide6.QtCore import (Qt, QObject, Signal, Slot, QTimer, QSettings,
-                           QStandardPaths, QLockFile, QCoreApplication)
+                           QStandardPaths, QLockFile, QCoreApplication, QPoint, QRect)
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
                           QPixmap, QAction, QGuiApplication)
 from PySide6.QtMultimedia import QMediaCaptureSession, QScreenCapture, QVideoSink, QVideoFrame
@@ -25,6 +25,7 @@ from . import __version__
 from .model import Mode, ProjectionState
 from .hotkeys import HotkeyService, parse_shortcut
 from .control import SERVER_NAME, COMMANDS, send_command
+from .cursor import CursorOverlay, cursor_provider
 
 APP_ID = "io.beamhold.BeamHold"
 
@@ -98,6 +99,7 @@ class Projector(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.video)
         self.setCursor(Qt.CursorShape.BlankCursor)
+        self.cursor_overlay = CursorOverlay(self) if sys.platform == "win32" and not demo else None
 
     def show_on(self, screen, protected_screen):
         self.target_screen = screen
@@ -150,11 +152,15 @@ class Projector(QWidget):
         self.video.videoSink().setVideoFrame(frame)
 
     def black(self):
+        if self.cursor_overlay:
+            self.cursor_overlay.hide()
         image = QImage(16, 9, QImage.Format.Format_RGB32)
         image.fill(Qt.GlobalColor.black)
         self.display(QVideoFrame(image))
 
     def closeEvent(self, event):
+        if self.cursor_overlay:
+            self.cursor_overlay.close()
         self.closed.emit()
         super().closeEvent(event)
 
@@ -227,6 +233,12 @@ class MainWindow(QMainWindow):
         self.demo_timer.setInterval(16)
         self.demo_timer.timeout.connect(self.demo_frame)
         self.hotkey = HotkeyService(self)
+        self.cursor_reader = cursor_provider()
+        self.cursor_timer = QTimer(self)
+        self.cursor_timer.setInterval(16)
+        self.cursor_timer.timeout.connect(self.update_cursor)
+        if self.cursor_reader:
+            self.cursor_timer.start()
         self.hotkey.triggered.connect(self.toggle)
         self.hotkey.status.connect(self.hotkey_status)
         self.build_ui()
@@ -519,6 +531,19 @@ class MainWindow(QMainWindow):
             raise RuntimeError("Das letzte Bild konnte nicht festgehalten werden.")
         return QVideoFrame(image.copy())
 
+    def update_cursor(self):
+        # In frozen mode the last cursor bitmap and position remain untouched.
+        if (self.state.mode != Mode.LIVE or self.demo or not self.cursor_reader
+                or not self.projector or not self.projector.isVisible()
+                or not self.projector.cursor_overlay
+                or self.source_screen not in QGuiApplication.screens()):
+            return
+        video = self.projector.video
+        bounds = QRect(video.mapToGlobal(QPoint(0, 0)), video.size())
+        self.projector.cursor_overlay.present(
+            self.cursor_reader.sample(), self.source_screen,
+            self.state.presented.size(), bounds, self.target_screen)
+
     def freeze(self):
         try:
             if self.state.freeze(self.snapshot):
@@ -531,6 +556,7 @@ class MainWindow(QMainWindow):
         output = self.state.live()
         if output is not None and self.projector:
             self.projector.display(output)
+            self.update_cursor()
         self.update_ui()
 
     @Slot()
@@ -627,7 +653,8 @@ class MainWindow(QMainWindow):
                 "version": __version__, "screens": [screen_data(s) for s in QGuiApplication.screens()],
                 "source": screen_data(self.source_screen), "target": screen_data(self.target_screen),
                 "output_screen": screen_data(self.projector.screen()) if self.projector else None,
-                "output_visible": bool(self.projector and self.projector.isVisible())}
+                "output_visible": bool(self.projector and self.projector.isVisible()),
+                "cursor_visible": bool(self.projector and self.projector.cursor_overlay and self.projector.cursor_overlay.isVisible())}
 
     def command(self, cmd):
         actions = {"toggle": self.toggle, "freeze": self.freeze, "live": self.live, "black": self.black, "show": self.show_panel}
