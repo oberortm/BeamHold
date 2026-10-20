@@ -1,6 +1,6 @@
 # Build from the supplied source folder. Copy this PKGBUILD into that folder first.
 pkgname=beamhold
-pkgver=0.1.2
+pkgver=0.1.3
 pkgrel=1
 pkgdesc='Local projector mirroring with a freeze hotkey'
 arch=('any')

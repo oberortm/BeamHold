@@ -108,7 +108,11 @@ class Projector(QWidget):
         # Keep the window invisible until its native geometry has been set.
         self.setScreen(screen)
         self.winId()
+        # QWidget defers geometry updates while hidden. Set the native window
+        # too, so its monitor and geometry are correct before the first show.
+        self.windowHandle().setScreen(screen)
         self.setGeometry(screen.geometry())
+        self.windowHandle().setGeometry(screen.geometry())
         if QGuiApplication.platformName().lower().startswith("wayland"):
             # Wayland places fullscreen surfaces using the requested output.
             self.showFullScreen()
@@ -194,7 +198,7 @@ def label(text, name=None, wrap=False):
 class MainWindow(QMainWindow):
     def __init__(self, no_hotkey=False):
         super().__init__()
-        self.setWindowTitle("BeamHold")
+        self.setWindowTitle("BeamHold " + __version__)
         self.setWindowIcon(icon())
         self.resize(580, 470)
         self.setMinimumWidth(520)

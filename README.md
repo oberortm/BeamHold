@@ -1,10 +1,12 @@
 # BeamHold
 
-Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.2**, minimalistische Oberfläche.
+Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.3**, minimalistische Oberfläche.
 
 Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen im System auf **Erweitern** stehen, damit BeamHold das Beamerbild unabhängig vom Laptop anhalten kann.
 
-### Änderung in 0.1.2
+### Änderung in 0.1.3
+
+Die native Fensterposition wird vor dem Anzeigen ausdrücklich auf den Beamer gesetzt. Das behebt den unter Windows am EPSON-Beamer reproduzierten Abbruch der Platzierungsprüfung in 0.1.2.
 
 Die echte Ausgabe öffnet sich erst mit dem ersten aufgenommenen Bild. Der Bedienbildschirm darf nicht als Beamer gewählt werden; die tatsächliche Fensterplatzierung wird geprüft. Unter Windows und X11 verwendet die Ausgabe ein rahmenloses Fenster in Monitorgröße. Stoppen schließt die Ausgabe vollständig. Nach dem Anschluss eines zweiten Monitors wird dieser als Ausgabe vorgeschlagen, wenn vorher nur ein Bildschirm vorhanden war.
 
