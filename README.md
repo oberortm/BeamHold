@@ -4,6 +4,10 @@ Von **[oberortm](https://github.com/oberortm)** · [MIT-Lizenz](LICENSE)
 
 Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.5**, minimalistische Oberfläche.
 
+![BeamHold im Zustand Standbild, hell und dunkel: links der Laptop, rechts das am Beamer gehaltene Bild](docs/beamhold.png)
+
+Das Fenster zeigt Laptop und Beamer nebeneinander. Live sind beide verbunden. Beim Einfrieren öffnet sich die Leitung, und auf dem Beamer siehst du genau das Bild, das dort stehen bleibt. Hell oder dunkel richtet sich nach dem System.
+
 Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen im System auf **Erweitern** stehen, damit BeamHold das Beamerbild unabhängig vom Laptop anhalten kann.
 
 ## Projektstatus
@@ -48,8 +52,8 @@ Das Ergebnis liegt unter `dist/BeamHold/BeamHold.exe`. Den gesamten Ordner einsc
 ## Verwendung
 
 1. HDMI anschließen und in den Anzeigeeinstellungen **Erweitern** auswählen.
-2. BeamHold auf dem Laptop öffnen. In BeamHold den Laptop als **Quelle** und den Beamer als **Beamer** auswählen.
-3. Gewünschte Tastenkombination eintragen und **Übernehmen** drücken. Standard: **Strg+Alt+F**. Erst bei „Global aktiv“ ist sie registriert.
+2. BeamHold auf dem Laptop öffnen. Unter **Laptop** und **Beamer** den jeweils richtigen Bildschirm auswählen.
+3. Bei Bedarf unter **Taste zum Einfrieren** eine andere Kombination eintragen und **Übernehmen** drücken. Standard: **Strg+Alt+F**. Erst bei „Global aktiv“ ist sie registriert.
 4. **Starten** drücken und die App minimieren. Der Beamer zeigt den Laptop-Bildschirm.
 5. Shortcut drücken: **Standbild**. Erst danach zu privaten Mitschriften wechseln.
 6. Zuerst zur gewünschten Präsentation zurückwechseln, dann den Shortcut nochmals drücken: **Live**.

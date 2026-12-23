@@ -12,13 +12,13 @@ os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
 
 from PySide6.QtCore import (Qt, QObject, Signal, Slot, QTimer, QSettings,
                            QStandardPaths, QLockFile, QCoreApplication)
-from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
-                          QPixmap, QAction, QGuiApplication)
+from PySide6.QtGui import (QAccessible, QAccessibleAnnouncementEvent, QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
+                          QPen, QPixmap, QAction, QGuiApplication)
 from PySide6.QtMultimedia import QMediaCaptureSession, QScreenCapture, QVideoSink, QVideoFrame
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import (QApplication, QWidget, QMainWindow, QLabel, QPushButton,
-                              QVBoxLayout, QHBoxLayout, QComboBox, QFrame,
+                              QVBoxLayout, QHBoxLayout, QGridLayout, QComboBox, QFrame,
                               QKeySequenceEdit, QSystemTrayIcon, QMenu, QMessageBox)
 
 from . import __version__
@@ -26,11 +26,14 @@ from .model import Mode, ProjectionState
 from .hotkeys import HotkeyService, parse_shortcut
 from .control import SERVER_NAME, COMMANDS, send_command
 from .cursor import CursorCompositor, cursor_provider
+from .theme import stylesheet, use_german_key_names
+from .widgets import GAP, KeyButton, ScreenPair, ScreenSelect
 
 APP_ID = "io.beamhold.BeamHold"
 
 
-def icon(color="#82e4c4"):
+def icon(color="#82e4c4", sign="bars"):
+    """App icon. In the tray, shape and colour show the state: bars mean frozen."""
     pix = QPixmap(64, 64)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
@@ -39,8 +42,14 @@ def icon(color="#82e4c4"):
     p.setBrush(QColor("#142422"))
     p.drawRoundedRect(0, 0, 64, 64, 16, 16)
     p.setBrush(QColor(color))
-    p.drawRoundedRect(17, 15, 10, 34, 3, 3)
-    p.drawRoundedRect(37, 15, 10, 34, 3, 3)
+    if sign == "bars":
+        p.drawRoundedRect(17, 15, 10, 34, 3, 3)
+        p.drawRoundedRect(37, 15, 10, 34, 3, 3)
+    else:
+        if sign == "outline":
+            p.setPen(QPen(QColor(color), 5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(13, 19, 38, 26, 3, 3)
     p.end()
     return QIcon(pix)
 
@@ -160,34 +169,6 @@ class Projector(QWidget):
         super().closeEvent(event)
 
 
-STYLE = """
-QMainWindow, QWidget#root { background: #fafaf9; }
-QWidget { font-family: 'Segoe UI', 'Noto Sans', sans-serif; font-size: 13px; color: #202522; }
-QLabel { background: transparent; }
-QLabel#title { font-size: 23px; font-weight: 600; }
-QLabel#muted, QLabel#small { color: #707670; font-size: 12px; }
-QLabel#status { font-size: 13px; font-weight: 600; padding: 5px 0; }
-QFrame#divider { background: #e3e5e1; border: none; max-height: 1px; }
-QPushButton { background: #ffffff; border: 1px solid #d9ddd7; border-radius: 6px; padding: 9px 13px; font-weight: 500; }
-QPushButton:hover { background: #f0f2ee; border-color: #b4beb5; }
-QPushButton:pressed { background: #e5e9e2; }
-QPushButton:disabled { color: #b0b5ae; border-color: #e4e6e1; background: #f6f7f4; }
-QPushButton#primary { background: #253d32; color: #ffffff; border-color: #253d32; }
-QPushButton#primary:hover { background: #355342; }
-QPushButton#primary:disabled { background: #e1e7df; color: #9aa697; border-color: #e1e7df; }
-QPushButton#quiet { color: #707670; border: none; background: transparent; padding: 5px 0; text-align: left; }
-QPushButton#quiet:hover { color: #253d32; }
-QComboBox, QKeySequenceEdit { background: #ffffff; border: 1px solid #d9ddd7; border-radius: 6px; padding: 7px; min-height: 22px; }
-QComboBox:disabled, QKeySequenceEdit:disabled { color: #8c938a; background: #f3f4f0; }
-QComboBox QAbstractItemView { background: #ffffff; color: #202522; selection-background-color: #e1e9df; selection-color: #202522; }
-QComboBox::drop-down { border: none; width: 22px; }
-QLineEdit { background: transparent; border: none; }
-QMenu { background: #ffffff; border: 1px solid #d9ddd7; }
-QMenu::item { padding: 8px 20px; }
-QMenu::item:selected { background: #e1e9df; }
-"""
-
-
 def label(text, name=None, wrap=False):
     widget = QLabel(text)
     if name:
@@ -196,13 +177,25 @@ def label(text, name=None, wrap=False):
     return widget
 
 
+def set_property(widget, name, value):
+    """Set a property that the stylesheet reads, and restyle the widget."""
+    if widget.property(name) != value:
+        widget.setProperty(name, value)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+
+
+def screen_names(screens):
+    names = [screen.name().removeprefix("\\\\.\\") or "Bildschirm" for screen in screens]
+    return [f"{name} ({i + 1})" if names.count(name) > 1 else name for i, name in enumerate(names)]
+
+
 class MainWindow(QMainWindow):
     def __init__(self, no_hotkey=False):
         super().__init__()
         self.setWindowTitle("BeamHold " + __version__)
         self.setWindowIcon(icon())
-        self.resize(580, 470)
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(560)
         self.settings = QSettings()
         self.state = ProjectionState()
         self.projector = None
@@ -215,6 +208,7 @@ class MainWindow(QMainWindow):
         self.demo = False
         self.closing = False
         self.failure = ""
+        self.registered_key = None
         self.started_at = 0.0
         self.first_frame_at = None
         self.frames = 0
@@ -251,83 +245,119 @@ class MainWindow(QMainWindow):
         self.update_ui()
         if not no_hotkey:
             QTimer.singleShot(150, self.apply_hotkey)
+        else:
+            self.key_status.setText("Kein globaler Shortcut registriert.")
+            self.key_button.show()
 
     def build_ui(self):
+        use_german_key_names(QApplication.instance())
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(28, 24, 28, 20)
-        layout.setSpacing(12)
-        header = QHBoxLayout()
-        header.addWidget(label("BeamHold", "title"))
-        header.addStretch()
-        self.status_title = label("Bereit", "status")
-        header.addWidget(self.status_title)
-        layout.addLayout(header)
-        self.status_detail = label("", "muted", True)
+        layout.setContentsMargins(28, 24, 28, 16)
+        layout.setSpacing(0)
+        self.status_title = label("Bereit", "headline")
+        layout.addWidget(self.status_title)
+        layout.addSpacing(4)
+        self.status_detail = label("", "detail", True)
+        self.status_detail.setAlignment(Qt.AlignmentFlag.AlignTop)
+        # Two lines stay reserved, so an error does not move the buttons.
+        self.status_detail.setMinimumHeight(44)
         layout.addWidget(self.status_detail)
+        layout.addSpacing(8)
+
+        self.screens_view = ScreenPair()
+        layout.addWidget(self.screens_view, 1)
+        layout.addSpacing(8)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(GAP)
+        grid.setVerticalSpacing(6)
+        for column, (title, purpose, attr) in enumerate((("Laptop", "Quelle", "source_combo"), ("Beamer", "Ausgabe", "target_combo"))):
+            combo = ScreenSelect()
+            combo.setMinimumContentsLength(12)
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setAccessibleName(f"{title} · {purpose}")
+            combo.currentIndexChanged.connect(self.show_screens)
+            setattr(self, attr, combo)
+            grid.addWidget(label(title, "caption"), 0, column)
+            grid.addWidget(combo, 1, column)
+            grid.setColumnStretch(column, 1)
+        layout.addLayout(grid)
+        layout.addSpacing(6)
+        self.screen_hint = label("", "small", True)
+        policy = self.screen_hint.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.screen_hint.setSizePolicy(policy)
+        layout.addWidget(self.screen_hint)
+        layout.addSpacing(16)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.freeze_button = KeyButton("Einfrieren")
+        self.freeze_button.setProperty("primary", True)
+        self.freeze_button.clicked.connect(self.toggle)
+        self.black_button = QPushButton("Schwarz")
+        self.black_button.clicked.connect(self.black)
+        self.start_button = KeyButton("Starten")
+        self.start_button.clicked.connect(self.start_or_stop)
+        self.demo_button = QPushButton("Demo ohne Beamer")
+        self.demo_button.clicked.connect(self.start_demo)
+        self.action_row = row
+        for button in (self.freeze_button, self.black_button, self.start_button, self.demo_button):
+            row.addWidget(button)
+        layout.addLayout(row)
+        layout.addSpacing(20)
+
         divider = QFrame()
         divider.setObjectName("divider")
         divider.setFixedHeight(1)
         layout.addWidget(divider)
-        layout.addSpacing(4)
-
+        layout.addSpacing(14)
         row = QHBoxLayout()
-        for title, attr in (("Laptop · Quelle", "source_combo"), ("Beamer · Ausgabe", "target_combo")):
-            col = QVBoxLayout()
-            col.addWidget(label(title, "small"))
-            combo = QComboBox()
-            combo.setMinimumContentsLength(16)
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.setAccessibleName(title)
-            setattr(self, attr, combo)
-            col.addWidget(combo)
-            row.addLayout(col, 1)
-        layout.addLayout(row)
-        self.screen_hint = label("", "small", True)
-        layout.addWidget(self.screen_hint)
-
-        layout.addWidget(label("Shortcut", "small"))
-        row = QHBoxLayout()
+        row.setSpacing(8)
+        key_label = label("Taste zum Einfrieren", "caption")
+        row.addWidget(key_label)
+        row.addSpacing(8)
         self.key_edit = QKeySequenceEdit(QKeySequence(self.settings.value("hotkey", "Ctrl+Alt+F")))
         self.key_edit.setMaximumSequenceLength(1)
         self.key_edit.setAccessibleName("Freeze-Shortcut")
+        self.key_edit.keySequenceChanged.connect(self.key_edited)
+        key_label.setBuddy(self.key_edit)
         row.addWidget(self.key_edit, 1)
         self.key_button = QPushButton("Übernehmen")
+        self.key_button.setObjectName("apply")
         self.key_button.clicked.connect(self.apply_hotkey)
+        self.key_button.hide()
         row.addWidget(self.key_button)
         layout.addLayout(row)
+        layout.addSpacing(6)
         self.key_status = label("Shortcut wird vorbereitet …", "small", True)
         layout.addWidget(self.key_status)
-
-        row = QHBoxLayout()
-        self.start_button = QPushButton("Starten")
-        self.start_button.setObjectName("primary")
-        self.start_button.clicked.connect(self.start_or_stop)
-        self.freeze_button = QPushButton("Einfrieren")
-        self.freeze_button.clicked.connect(self.toggle)
-        self.black_button = QPushButton("Schwarz")
-        self.black_button.clicked.connect(self.black)
-        row.addWidget(self.start_button, 1)
-        row.addWidget(self.freeze_button, 1)
-        row.addWidget(self.black_button)
-        layout.addLayout(row)
-        row = QHBoxLayout()
-        self.demo_button = QPushButton("Demo ohne Beamer")
-        self.demo_button.setObjectName("quiet")
-        self.demo_button.clicked.connect(self.start_demo)
-        row.addWidget(self.demo_button)
-        row.addStretch()
-        hide = QPushButton("Minimieren")
-        hide.setObjectName("quiet")
-        hide.clicked.connect(self.showMinimized)
-        row.addWidget(hide)
-        layout.addLayout(row)
-        layout.addStretch()
-        self.stats = label("Nur lokal", "small", True)
+        layout.addSpacing(14)
+        self.stats = label("Nur lokal, keine Aufzeichnung", "small")
         layout.addWidget(self.stats)
-        self.setStyleSheet(STYLE)
+        self.start_button.setFocus()
+        self.apply_theme()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self.apply_theme)
+
+    @Slot()
+    def apply_theme(self, *_):
+        self.setStyleSheet(stylesheet())
+
+    @Slot()
+    def key_edited(self, *_):
+        # The field also reports a change when it only gains or loses focus.
+        self.key_button.setVisible(self.key_edit.keySequence() != self.registered_key)
+
+    @Slot()
+    def show_screens(self, *_):
+        screens = [combo.currentData() for combo in (self.source_combo, self.target_combo)]
+        connected = None not in screens and screens[0] is not screens[1]
+        ratios = [16 / 9 if s is None else s.geometry().width() / max(1, s.geometry().height()) for s in screens]
+        if not connected:
+            ratios[1] = 16 / 9
+        self.screens_view.set_screens(ratios, connected)
 
     def build_tray(self):
         self.tray = QSystemTrayIcon(icon(), self)
@@ -353,9 +383,9 @@ class MainWindow(QMainWindow):
         old_target = self.target_combo.currentData()
         for combo in (self.source_combo, self.target_combo):
             combo.clear()
-            for i, screen in enumerate(screens):
+            for name, screen in zip(screen_names(screens), screens):
                 size = screen.size()
-                combo.addItem(f"{i + 1} · {screen.name()} · {size.width()}×{size.height()}", screen)
+                combo.addItem(f"{name}, {size.width()} × {size.height()}", screen)
         if not screens:
             return
         preferred = self.screen() if self.screen() in screens else QGuiApplication.primaryScreen()
@@ -396,13 +426,24 @@ class MainWindow(QMainWindow):
             self.hotkey_status(False, str(exc))
             return
         self.settings.setValue("hotkey", text)
+        set_property(self.key_status, "result", "")
         self.key_status.setText("Shortcut wird registriert …")
         self.hotkey.start(text, self.wayland)
 
     @Slot(bool, str)
     def hotkey_status(self, ok, message):
+        sequence = self.key_edit.keySequence()
+        native = sequence.toString(QKeySequence.SequenceFormat.NativeText)
+        portable = sequence.toString(QKeySequence.SequenceFormat.PortableText)
+        if portable:
+            message = message.replace(portable, native)
         self.key_status.setText(message)
-        self.key_status.setStyleSheet("color: #3f7053;" if ok else "color: #95651e;")
+        set_property(self.key_status, "result", "ok" if ok else "failed")
+        self.registered_key = sequence if ok else None
+        self.key_button.setVisible(not ok)
+        # Wayland desktops may assign another key than the one asked for.
+        key = message.partition(" · ")[2] if self.wayland else native
+        self.freeze_button.set_key(key if ok else "")
 
     def dispose_projector(self):
         if self.projector:
@@ -627,33 +668,52 @@ class MainWindow(QMainWindow):
         self.rate = (self.frames - self.last_frames) / max(0.01, now - self.interval_at)
         self.interval_at, self.last_frames = now, self.frames
         active = self.state.mode not in (Mode.STOPPED, Mode.ERROR)
-        self.stats.setText((f"{'Demo' if self.demo else 'Nur lokal'} · {self.rate:.0f} neue Bilder/s" if active else "Nur lokal · keine Aufzeichnung"))
+        self.stats.setText("Nur lokal, keine Aufzeichnung" + (f" · {self.rate:.0f} neue Bilder/s" if active else ""))
         # Static desktops may produce zero new frames. That is not a capture error.
         if self.state.mode == Mode.STARTING and now - self.started_at > 15:
             self.status_detail.setText("Warte auf das erste Bild. Unter Wayland den Bildschirm im Freigabedialog auswählen; bei Problemen stoppen und erneut starten.")
 
     def update_ui(self):
         mode = self.state.mode
-        title, detail, color = {
-            Mode.STOPPED: ("Bereit", "Deinen Bildschirm zeigen. Mit einem Shortcut anhalten.", "#707670"),
-            Mode.STARTING: ("Verbinden …", "Warte auf das erste Bild.", "#707670"),
-            Mode.LIVE: ("● Live", "Dein Bildschirm ist auf der Ausgabe sichtbar.", "#3f7053"),
-            Mode.FROZEN: ("● Standbild", "Das Bild steht. Du kannst am Laptop weiterarbeiten.", "#95651e"),
-            Mode.BLACK: ("Schwarz", "Die Ausgabe ist schwarz.", "#707670"),
-            Mode.ERROR: ("Angehalten", "Verbindung und Bildschirmfreigabe prüfen.", "#95651e"),
+        output = "im Testfenster" if self.demo else "am Beamer"
+        title, detail, color, sign = {
+            Mode.STOPPED: ("Bereit", "Zeig deinen Bildschirm am Beamer und halte das Bild mit einer Taste an.", "#a0ada6", "outline"),
+            Mode.STARTING: ("Verbinden …", "Warte auf das erste Bild.", "#a0ada6", "outline"),
+            Mode.LIVE: ("Live " + output, "Das Testbild läuft." if self.demo else "Alle sehen, was du gerade machst.", "#82e4c4", "screen"),
+            Mode.FROZEN: ("Standbild " + output, "Das Testbild steht." if self.demo else "Du kannst am Laptop weiterarbeiten, das Bild am Beamer bleibt stehen.", "#8fd0f2", "bars"),
+            Mode.BLACK: ("Schwarz " + output, "Die Ausgabe ist schwarz, bis du wieder live gehst.", "#a0ada6", "outline"),
+            Mode.ERROR: ("Angehalten", "Verbindung und Bildschirmfreigabe prüfen.", "#f2a07e", "outline"),
         }[mode]
-        self.status_title.setText(title + (" · Demo" if self.demo and mode not in (Mode.STOPPED, Mode.ERROR) else ""))
-        self.status_title.setStyleSheet("color: " + color)
+        if self.failure and mode == Mode.STOPPED:
+            title = "Start nicht möglich"
+        if title != self.status_title.text():
+            self.status_title.setText(title)
+            QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self.status_title, title))
         self.status_detail.setText(self.failure or detail)
+        set_property(self.status_detail, "problem", bool(self.failure))
+        picture = self.state.presented.toImage() if mode == Mode.FROZEN else None
+        self.screens_view.set_state(mode, self.demo, picture)
+
         active = mode not in (Mode.STOPPED, Mode.ERROR)
+        had_focus = self.start_button.hasFocus() or self.demo_button.hasFocus()
         self.start_button.setText("Stoppen" if active else "Starten")
+        set_property(self.start_button, "primary", not active)
         self.freeze_button.setText("Wieder live" if mode in (Mode.FROZEN, Mode.BLACK) else "Einfrieren")
         self.freeze_button.setEnabled(mode in (Mode.LIVE, Mode.FROZEN, Mode.BLACK) and self.state.latest is not None)
-        self.black_button.setEnabled(active)
-        self.demo_button.setEnabled(not active)
+        self.black_button.setEnabled(active and mode != Mode.BLACK)
+        self.screen_hint.setVisible(not active)
+        self.freeze_button.setVisible(active)
+        self.black_button.setVisible(active)
+        self.demo_button.setVisible(not active)
+        self.action_row.setStretchFactor(self.freeze_button, 1)
+        self.action_row.setStretchFactor(self.start_button, 0 if active else 1)
+        if active and had_focus and self.freeze_button.isEnabled():
+            # Space should freeze next, not stop what was just started.
+            self.freeze_button.setFocus(Qt.FocusReason.TabFocusReason if self.start_button.ring
+                                        else Qt.FocusReason.OtherFocusReason)
         self.source_combo.setEnabled(not active and not self.wayland)
         self.target_combo.setEnabled(not active)
-        self.tray.setIcon(icon(color))
+        self.tray.setIcon(icon(color, sign))
         self.tray.setToolTip("BeamHold · " + title)
 
     def status_data(self):

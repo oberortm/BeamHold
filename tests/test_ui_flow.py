@@ -145,3 +145,41 @@ def test_reversed_selection_cannot_cover_controller_screen(monkeypatch):
     assert window.projector is None
     assert "Bedienbildschirm" in window.failure
     window.close()
+
+
+def test_window_shows_held_picture_and_actions_for_each_state():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    window.show()
+    assert window.start_button.isVisible() and not window.freeze_button.isVisible()
+    window.begin(demo=True)
+    window.mailbox.put(solid('red'))
+    window.on_frame()
+    assert window.screens_view.picture is None  # Never a live thumbnail.
+    window.freeze()
+    window.mailbox.put(solid('blue'))
+    window.on_frame()
+    assert window.screens_view.picture.pixelColor(0, 0) == QColor('red')
+    assert window.freeze_button.text() == "Wieder live"
+    window.black()
+    assert window.screens_view.picture is None
+    window.stop()
+    assert window.start_button.text() == "Starten"
+    assert not window.freeze_button.isVisible()
+    window.close()
+
+
+def test_shortcut_is_only_shown_on_button_when_registered():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    window.hotkey_status(True, "Global aktiv · Ctrl+Alt+F")
+    assert window.freeze_button.key
+    assert window.key_button.isHidden()
+    window.key_edited()  # Focus alone is not an edit.
+    assert window.key_button.isHidden()
+    window.key_edit.setKeySequence("Ctrl+Alt+P")
+    assert not window.key_button.isHidden()
+    window.hotkey_status(False, "Tastenkombination bereits belegt")
+    assert not window.freeze_button.key
+    assert not window.key_button.isHidden()
+    window.close()
