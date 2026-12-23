@@ -7,7 +7,7 @@ root = Path(SPECPATH).parent
 a = Analysis(
     [str(root / 'packaging' / 'launch.py')],
     pathex=[str(root)],
-    binaries=[], datas=[], hiddenimports=[], hookspath=[], hooksconfig={},
+    binaries=[], datas=[(str(root / 'beamhold' / 'fonts'), 'beamhold/fonts')], hiddenimports=[], hookspath=[], hooksconfig={},
     runtime_hooks=[],
     excludes=['PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets',
               'PySide6.QtPdf', 'PySide6.QtPdfWidgets'],

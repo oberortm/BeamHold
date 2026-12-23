@@ -1,231 +1,406 @@
-"""Painted controls: the two screens, the freeze button and the display selector."""
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation
+"""Painted controls: projector picture, rows, icon buttons and the shortcut sheet."""
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QComboBox, QPushButton, QSizePolicy, QStyle,
-                              QStyleOptionButton, QStylePainter, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel, QPushButton, QRadioButton,
+                              QSizePolicy, QVBoxLayout, QWidget)
 
-from .model import Mode
-from .theme import color
+from .theme import color, font
 
-GAP = 76  # Space for the cable. The selectors below use the same columns.
+ROW = 40
+INSET = 8  # Rows reach this far beyond the text edge, so their focus ring has room.
+TARGET = 44
 
 
-class ScreenPair(QWidget):
-    """Laptop and projector side by side.
+def text(content, step, muted=False, wrap=False):
+    widget = QLabel(content)
+    widget.setFont(font(step))
+    widget.setProperty("muted", muted)
+    widget.setWordWrap(wrap)
+    return widget
 
-    Live, both screens look the same and the cable is closed. Frozen, the cable
-    opens and the projector shows the held picture. No live thumbnail on purpose:
-    it would be captured itself and change the desktop without end.
+
+def inset(widget):
+    """Align text and pictures with the content of the rows."""
+    layout = QHBoxLayout()
+    layout.setContentsMargins(INSET, 0, INSET, 0)
+    layout.addWidget(widget)
+    return layout
+
+
+def draw_icon(p, name, center):
+    """Line icons on a 24 px grid."""
+    p.save()
+    p.translate(center - QPointF(12, 12))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    if name == "settings":
+        for y, x in ((7, 16), (17, 10)):
+            path.moveTo(4, y)
+            path.lineTo(x - 2, y)
+            path.moveTo(x + 2, y)
+            path.lineTo(20, y)
+            path.addEllipse(QPointF(x, y), 2, 2)
+    elif name == "back":
+        path.moveTo(14, 7)
+        path.lineTo(9, 12)
+        path.lineTo(14, 17)
+    elif name == "check":
+        path.moveTo(5, 12)
+        path.lineTo(10, 17)
+        path.lineTo(19, 8)
+    elif name == "screen":
+        path.addRoundedRect(QRectF(3, 5, 18, 13), 1, 1)
+        path.moveTo(8, 21)
+        path.lineTo(16, 21)
+    p.drawPath(path)
+    p.restore()
+
+
+class KeyboardFocus:
+    """Remember whether focus came from the keyboard. Only then a ring is drawn."""
+    ring = False
+
+    def focusInEvent(self, event):
+        self.ring = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
+                                       Qt.FocusReason.ShortcutFocusReason)
+        super().focusInEvent(event)
+
+    def keyPressEvent(self, event):
+        self.ring = True  # Arrow keys inside a group.
+        super().keyPressEvent(event)
+        self.update()
+
+    def painter(self):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.ring and self.hasFocus():
+            p.setPen(QPen(color("ink"), 2))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 4, 4)
+        return p
+
+
+class Row(KeyboardFocus):
+    """Name on the left, value on the right. The whole row reacts."""
+    INDENT = 0
+
+    def setup(self, value=""):
+        self.value = value
+        self.setMinimumHeight(ROW)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_value(self, value):
+        self.value = value
+        self.setAccessibleDescription(value)
+        self.update()
+
+    def sizeHint(self):
+        return QSize(200, ROW)
+
+    def minimumSizeHint(self):
+        return QSize(120, ROW)
+
+    def hitButton(self, position):
+        return self.rect().contains(position)
+
+    def enterEvent(self, event):
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.update()
+        super().leaveEvent(event)
+
+    def paint_row(self, p):
+        area = QRectF(self.rect()).adjusted(INSET + self.INDENT, 0, -INSET, 0)
+        p.setFont(font("small"))
+        width = min(p.fontMetrics().horizontalAdvance(self.value) + 1, area.width() / 2) if self.value else 0
+        p.setPen(color("muted"))
+        right = QRectF(area.right() - width, 0, width, area.height())
+        p.drawText(right, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+                   p.fontMetrics().elidedText(self.value, Qt.TextElideMode.ElideRight, int(width) + 1))
+        p.setFont(font("text"))
+        p.setPen(color("ink" if self.isEnabled() else "muted"))
+        left = area.adjusted(0, 0, -width - (12 if width else 0), 0)
+        p.drawText(left, Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, int(left.width())))
+
+
+class Option(Row, QRadioButton):
+    INDENT = 32
+
+    def __init__(self, name, value=""):
+        super().__init__(name)
+        self.setup(value)
+        self.setAccessibleDescription(value)
+
+    def keyPressEvent(self, event):
+        # Arrows only move. Otherwise passing "Live" would put the desktop on the projector.
+        step = {Qt.Key.Key_Down: 1, Qt.Key.Key_Up: -1}.get(event.key())
+        if step:
+            group = [o for o in self.parentWidget().findChildren(Option) if o.isEnabled()]
+            group[(group.index(self) + step) % len(group)].setFocus(Qt.FocusReason.TabFocusReason)
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.click()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        p = self.painter()
+        self.paint_row(p)
+        center = QPointF(INSET + 10, self.height() / 2)
+        strong = self.isChecked() or (self.underMouse() and self.isEnabled())
+        p.setPen(QPen(color("accent" if strong else "muted"), 1.5))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(center, 9.25, 9.25)
+        if self.isChecked():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(color("accent"))
+            p.drawEllipse(center, 5, 5)
+
+
+class Action(Row, QPushButton):
+    def __init__(self, name, value="", icon=None):
+        super().__init__(name)
+        self.icon_name = icon
+        self.INDENT = 32 if icon else 0
+        self.setup(value)
+
+    def paintEvent(self, event):
+        p = self.painter()
+        self.paint_row(p)
+        if self.icon_name:
+            p.setPen(QPen(color("ink"), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            draw_icon(p, self.icon_name, QPointF(INSET + 10, self.height() / 2))
+
+
+class IconButton(KeyboardFocus, QAbstractButton):
+    """44 px target. `filled` is the round button that saves, `label` a text beside the icon."""
+
+    def __init__(self, icon, name, filled=False, label=""):
+        super().__init__()
+        self.icon_name, self.filled, self.label = icon, filled, label
+        self.setAccessibleName(name)
+        self.setToolTip("" if label else name)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFont(font("small"))
+        self.setFixedSize(self.sizeHint())
+
+    def sizeHint(self):
+        extra = self.fontMetrics().horizontalAdvance(self.label) if self.label else 0
+        return QSize(28 + extra if self.label else TARGET, TARGET)
+
+    def paintEvent(self, event):
+        p = self.painter()
+        center = QPointF(TARGET / 2, TARGET / 2)
+        if self.filled:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(color("accent"))
+            p.drawEllipse(center, 19 if self.ring and self.hasFocus() else 22, 19 if self.ring and self.hasFocus() else 22)
+        elif self.label:
+            center.setX(INSET + 3)
+        else:
+            center.setX(TARGET - INSET - 8)  # The icon ends at the text edge.
+        p.setPen(QPen(color("on_accent" if self.filled else "ink"), 2 if self.filled else 1.6,
+                      Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        draw_icon(p, self.icon_name, center)
+        if self.label:
+            p.drawText(QRectF(20, 0, self.width() - 20, self.height()), Qt.AlignmentFlag.AlignVCenter, self.label)
+
+
+class TextButton(KeyboardFocus, QAbstractButton):
+    def __init__(self, name):
+        super().__init__()
+        self.setText(name)
+        self.setFont(font("text"))
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFixedSize(self.sizeHint())
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 18, TARGET)
+
+    def paintEvent(self, event):
+        p = self.painter()
+        p.setPen(color("ink" if self.underMouse() else "muted"))
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.text())
+
+
+class ScreenChoice(QWidget):
+    """One display out of several, as visible options."""
+    chosen = Signal(int, int)  # New and previous index, only when a person chooses.
+
+    def __init__(self, name):
+        super().__init__()
+        self.setAccessibleName(name)
+        self.rows = QVBoxLayout(self)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(0)
+        self.options = []
+        self.current = -1
+
+    def clear(self):
+        for option, _ in self.options:
+            self.rows.removeWidget(option)
+            option.hide()
+            option.deleteLater()
+        self.options = []
+        self.current = -1
+
+    def addItem(self, name, screen, value=""):
+        option = Option(name, value)
+        index = len(self.options)
+        option.clicked.connect(lambda: self.choose(index))
+        self.options.append((option, screen))
+        self.rows.addWidget(option)
+        if self.current < 0:
+            self.setCurrentIndex(0)
+
+    def choose(self, index):
+        previous, self.current = self.current, index
+        if index != previous:
+            self.chosen.emit(index, previous)
+
+    def setCurrentIndex(self, index):
+        self.current = index
+        self.options[index][0].setChecked(True)
+
+    def currentData(self):
+        return self.options[self.current][1] if self.options else None
+
+    def currentText(self):
+        return self.options[self.current][0].text() if self.options else ""
+
+
+class OutputView(QWidget):
+    """What the projector shows.
+
+    Live there is only a word, no thumbnail: a thumbnail would be captured itself
+    and change the desktop without end. Frozen, this is the held picture.
     """
 
     def __init__(self):
         super().__init__()
-        self.setMinimumHeight(170)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.mode = Mode.STOPPED
-        self.demo = False
-        self.connected = False
-        self.ratios = (16 / 9, 16 / 9)
-        self.picture = None
-        self.scaled = None
-        self.opening = 0.0
-        self.animation = QVariantAnimation(self)
-        self.animation.setDuration(180)
-        self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.animation.valueChanged.connect(self.set_opening)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.fill, self.message, self.picture, self.scaled = "empty", "", None, None
+
+    def resizeEvent(self, event):
+        self.setFixedHeight(round(self.width() * 9 / 16))
 
     def sizeHint(self):
-        return QSize(564, 178)
+        return QSize(326, 183)
 
-    def set_opening(self, value):
-        self.opening = value
+    def show_state(self, fill, message="", picture=None):
+        self.fill, self.message, self.picture, self.scaled = fill, message, picture, None
+        self.setAccessibleName("Bild am Beamer: " + (message or ("Standbild" if picture else "schwarz" if fill == "black" else "aus")))
         self.update()
-
-    def set_screens(self, ratios, connected):
-        self.ratios = ratios
-        self.connected = connected
-        self.update()
-
-    def set_state(self, mode, demo=False, picture=None):
-        self.mode, self.demo = mode, demo
-        self.picture, self.scaled = picture, None
-        target = 1.0 if mode == Mode.FROZEN else 0.0
-        if self.animation.endValue() != target:
-            self.animation.stop()
-            self.animation.setStartValue(self.opening)
-            self.animation.setEndValue(target)
-            if self.isVisible() and self.style().styleHint(QStyle.StyleHint.SH_Widget_Animate, None, self):
-                self.animation.start()
-            else:
-                self.set_opening(target)
-        texts = self.texts()
-        self.setAccessibleName(f"Laptop: {texts[0]}. {'Testfenster' if demo else 'Beamer'}: {texts[1] or 'Standbild'}.")
-        self.update()
-
-    def texts(self):
-        source = "Testbild" if self.demo else "Dein Bildschirm"
-        return {
-            Mode.STOPPED: (source, "Aus" if self.connected else "Kein Beamer erkannt"),
-            Mode.STARTING: (source, "Wartet auf das erste Bild"),
-            Mode.LIVE: (source, source),
-            Mode.FROZEN: ("Läuft weiter" if self.demo else "Nur für dich", None if self.picture else "Standbild"),
-            Mode.BLACK: ("Läuft weiter" if self.demo else "Nur für dich", "Schwarz"),
-            Mode.ERROR: (source, "Aus"),
-        }[self.mode]
-
-    def fit(self, left, ratio):
-        """Largest screen of this shape in its column, standing on a common line."""
-        width, height = (self.width() - GAP) / 2 - 10, self.height() - 22
-        w = min(width, height * ratio)
-        h = w / ratio
-        return QRectF(left + 5 + (width - w) / 2, 8 + height - h, w, h)
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        column = (self.width() - GAP) / 2
-        laptop = self.fit(0, self.ratios[0])
-        beamer = self.fit(column + GAP, self.ratios[1])
-        texts = self.texts()
-        self.paint_laptop(p, laptop, texts[0])
-        self.paint_beamer(p, beamer, texts[1])
-        self.paint_cable(p, laptop.right() + 9, beamer.left() - 9,
-                         max(laptop.center().y(), beamer.center().y()))
+        area = QRectF(self.rect())
+        p.fillRect(area, Qt.GlobalColor.black if self.fill == "black" or self.picture else color(self.fill))
+        if self.picture:
+            self.paint_picture(p, area)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(color("line"), 1.5))
+        p.drawRect(area.adjusted(.75, .75, -.75, -.75))
+        if self.message:
+            p.setPen(color("ink"))
+            box = area.adjusted(24, 12, -24, -12)
+            flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap
+            p.setFont(font("text"))
+            if p.fontMetrics().boundingRect(box.toRect(), flags, self.message).height() > 72:
+                p.setFont(font("small"))  # Longer error messages.
+            p.drawText(box, flags, self.message)
 
-    def paint_text(self, p, rect, text, tone):
-        p.setPen(color(tone) if isinstance(tone, str) else tone)
-        p.drawText(rect.adjusted(12, 8, -12, -8), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, text)
-
-    def paint_laptop(self, p, rect, text):
-        p.setPen(QPen(color("bezel"), 5))
-        p.setBrush(color("live_fill" if self.mode == Mode.LIVE else "field"))
-        p.drawRoundedRect(rect.adjusted(2.5, 2.5, -2.5, -2.5), 7, 7)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(color("bezel"))
-        base = QPainterPath(QPointF(rect.left() - 5, rect.bottom() + 2))
-        base.lineTo(rect.right() + 5, rect.bottom() + 2)
-        base.lineTo(rect.right() - 3, rect.bottom() + 9)
-        base.lineTo(rect.left() + 3, rect.bottom() + 9)
-        base.closeSubpath()
-        p.drawPath(base)
-        self.paint_text(p, rect, text, "ink")
-
-    def paint_beamer(self, p, rect, text):
-        off = self.mode in (Mode.STOPPED, Mode.ERROR, Mode.STARTING)
-        edge = {Mode.LIVE: "live", Mode.FROZEN: "hold", Mode.BLACK: "bezel"}.get(self.mode, "edge")
-        inner = rect.adjusted(2, 2, -2, -2)
-        if self.mode == Mode.BLACK:
-            fill = Qt.GlobalColor.black
-        else:
-            fill = color("live_fill" if self.mode == Mode.LIVE else "empty")
-        p.fillRect(inner, fill)
-        if self.mode == Mode.FROZEN and self.picture:
-            self.paint_picture(p, inner)
-        pen = QPen(color(edge), 1.5 if off else 4)
-        if off:
-            pen.setDashPattern([4, 3])
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRect(inner)
-        # The rail a projection screen hangs from.
-        p.setPen(QPen(color("edge" if off else "bezel"), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.drawLine(QPointF(rect.left() - 2, rect.top() - 2), QPointF(rect.right() + 2, rect.top() - 2))
-        if text:
-            tone = Qt.GlobalColor.white if self.mode == Mode.BLACK else "muted" if off else "ink"
-            self.paint_text(p, rect, text, tone)
-
-    def paint_picture(self, p, rect):
-        p.fillRect(rect, Qt.GlobalColor.black)
+    def paint_picture(self, p, area):
         ratio = self.devicePixelRatioF()
-        size = (rect.size() * ratio).toSize()
+        size = (area.size() * ratio).toSize()
         if self.scaled is None or self.scaled[0] != size:
             self.scaled = size, self.picture.scaled(size, Qt.AspectRatioMode.KeepAspectRatio,
                                                     Qt.TransformationMode.SmoothTransformation)
         image = self.scaled[1]
         w, h = image.width() / ratio, image.height() / ratio
-        p.drawImage(QRectF(rect.center().x() - w / 2, rect.center().y() - h / 2, w, h), image)
-
-    def paint_cable(self, p, left, right, y):
-        middle = (left + right) / 2
-        connected = self.mode in (Mode.LIVE, Mode.FROZEN)
-        tone = color({Mode.LIVE: "live", Mode.FROZEN: "hold"}.get(self.mode, "edge"))
-        pen = QPen(tone, 3 if connected else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-        if not connected:
-            pen.setDashPattern([1, 3])
-        p.setPen(pen)
-        space = 14 * self.opening
-        p.drawLine(QPointF(left, y), QPointF(middle - space, y))
-        p.drawLine(QPointF(middle + space, y), QPointF(right, y))
-        if self.mode == Mode.LIVE:
-            arrow = QPainterPath(QPointF(right - 7, y - 7))
-            arrow.lineTo(right, y)
-            arrow.lineTo(right - 7, y + 7)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(arrow)
-        if self.opening > 0:
-            height = 22 * self.opening
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(tone)
-            for x in (middle - 7, middle + 2):
-                p.drawRoundedRect(QRectF(x, y - height / 2, 5, height), 1.5, 1.5)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(QRectF(area.center().x() - w / 2, area.center().y() - h / 2, w, h), image)
 
 
-class ScreenSelect(QComboBox):
-    """Combo box with a drawn arrow, because the stylesheet removes the native one."""
+class BottomSheet(QWidget):
+    """Sheet over the window: content first, cancel and check mark at the bottom right."""
+    saved = Signal()
+    cancelled = Signal()
+
+    def __init__(self, parent, title, field):
+        super().__init__(parent)
+        self.field = field
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addStretch(1)
+        self.panel = QWidget()
+        outer.addWidget(self.panel)
+        layout = QVBoxLayout(self.panel)
+        layout.setContentsMargins(32, 24, 32, 32)
+        layout.setSpacing(4)
+        label = text(title, "small", muted=True)
+        label.setBuddy(field)
+        layout.addWidget(label)
+        layout.addWidget(field)
+        self.problem = text("", "small", wrap=True)
+        self.problem.hide()
+        layout.addWidget(self.problem)
+        layout.addSpacing(20)
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        row.addStretch(1)
+        self.cancel = TextButton("Abbrechen")
+        self.cancel.clicked.connect(self.cancelled)
+        self.save = IconButton("check", "Übernehmen", filled=True)
+        self.save.clicked.connect(self.saved)
+        row.addWidget(self.cancel)
+        row.addWidget(self.save)
+        layout.addLayout(row)
+        parent.installEventFilter(self)
+        self.hide()
+
+    def open(self):
+        self.show_problem("")
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+        self.field.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def show_problem(self, message):
+        self.problem.setText(message)
+        self.problem.setVisible(bool(message))
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize:
+            self.setGeometry(watched.rect())
+        return False
+
+    def focusNextPrevChild(self, forward):
+        # Focus stays in the open sheet.
+        stops = [self.field, self.cancel, self.save]
+        here = next((i for i, w in enumerate(stops) if w.hasFocus() or w.isAncestorOf(self.focusWidget() or self)), 0)
+        stops[(here + (1 if forward else -1)) % 3].setFocus(
+            Qt.FocusReason.TabFocusReason if forward else Qt.FocusReason.BacktabFocusReason)
+        return True
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancelled.emit()
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if not self.panel.geometry().contains(event.position().toPoint()):
+            self.cancelled.emit()
 
     def paintEvent(self, event):
-        super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(color("ink" if self.isEnabled() else "edge"), 1.6,
-                      Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        x, y = self.width() - 18, self.height() / 2
-        p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
-
-
-class KeyButton(QPushButton):
-    """Button with a visible focus ring when filled, and its shortcut shown as a key."""
-
-    def __init__(self, text):
-        super().__init__(text)
-        self.key = ""
-        self.ring = False
-
-    def focusInEvent(self, event):
-        # Like native buttons: a ring for keyboard users, none after a click or at start.
-        self.ring = event.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
-                                       Qt.FocusReason.ShortcutFocusReason)
-        super().focusInEvent(event)
-
-    def set_key(self, key):
-        self.key = key
-        self.updateGeometry()
-        self.update()
-
-    def sizeHint(self):
-        size = super().sizeHint()
-        if self.key:
-            size.setWidth(size.width() + self.fontMetrics().horizontalAdvance(self.key) + 28)
-        return size
-
-    def paintEvent(self, event):
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        option.text = ""
-        p = QStylePainter(self)
-        p.drawControl(QStyle.ControlElement.CE_PushButton, option)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        metrics = self.fontMetrics()
-        text_width = metrics.horizontalAdvance(self.text())
-        key_width = metrics.horizontalAdvance(self.key) + 14 if self.key else 0
-        x = (self.width() - text_width - (key_width + 12 if key_width else 0)) / 2
-        primary = bool(self.property("primary"))
-        p.setPen(color("muted" if not self.isEnabled() else "on_action" if primary else "ink"))
-        if primary and self.ring and self.hasFocus():
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(4.5, 4.5, -4.5, -4.5), 4, 4)
-        p.drawText(QRectF(x, 0, text_width + 2, self.height()), Qt.AlignmentFlag.AlignVCenter, self.text())
-        if self.key:
-            box = QRectF(x + text_width + 12, (self.height() - 24) / 2, key_width, 24)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(box, 5, 5)
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, self.key)
+        shade = color("ink")
+        shade.setRgb(0, 0, 0, 61)
+        p.fillRect(self.rect(), shade)
+        area = QRectF(self.panel.geometry())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color("ground"))
+        p.drawRoundedRect(area.adjusted(0, 0, 0, 24), 24, 24)

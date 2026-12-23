@@ -12,7 +12,7 @@ Sie stellen keine vorgetäuschte laufende Git-Aufzeichnung der Entwicklung dar.
 | 0.1.3 | Native Fensterposition ausdrücklich auf den Beamer setzen | Vollständiger Quellimport, Tag `v0.1.3`; Spiegelung und Freeze am EPSON-Beamer bestätigt |
 | 0.1.4 | Windows-Mauszeiger über separates Cursor-Fenster | Vollständiger Quellimport, Tag `v0.1.4`; vom Nutzer als problematisch gemeldet, nicht zum Einsatz empfohlen |
 | 0.1.5 | Mauszeiger direkt in Videopixel zeichnen, Cursor-Fenster entfernen, andere laufende Versionen erkennen | Vollständiger Quellimport, Tag `v0.1.5`; lokale Tests bestanden, abschließender Beamer-Test ausstehend |
-| Unveröffentlicht | Neue Oberfläche: Laptop und Beamer als Bild, Vorschau des Standbilds, dunkles Design | Automatische Tests und Demo unter X11 bestanden; Windows und echter Beamer noch nicht geprüft |
+| Unveröffentlicht | Neue Oberfläche: Bild am Beamer mit Live, Standbild, Schwarz und Aus, eigene Einstellungen, dunkles Design | Automatische Tests und Demo unter X11 bestanden; Windows und echter Beamer noch nicht geprüft |
 
 Quellarchive, Prüfsummen und Einschränkungen sind unter [history/](history/README.md)
 dokumentiert. Die Tags markieren die importierten Entwicklungsstände; Änderungen

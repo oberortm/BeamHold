@@ -17,17 +17,18 @@ from PySide6.QtGui import (QAccessible, QAccessibleAnnouncementEvent, QColor, QF
 from PySide6.QtMultimedia import QMediaCaptureSession, QScreenCapture, QVideoSink, QVideoFrame
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import (QApplication, QWidget, QMainWindow, QLabel, QPushButton,
-                              QVBoxLayout, QHBoxLayout, QGridLayout, QComboBox, QFrame,
-                              QKeySequenceEdit, QSystemTrayIcon, QMenu, QMessageBox)
+from PySide6.QtWidgets import (QApplication, QWidget, QMainWindow, QVBoxLayout, QHBoxLayout,
+                              QKeySequenceEdit, QMenu, QMessageBox, QScrollArea, QSizePolicy,
+                              QStackedWidget, QSystemTrayIcon)
 
 from . import __version__
 from .model import Mode, ProjectionState
 from .hotkeys import HotkeyService, parse_shortcut
 from .control import SERVER_NAME, COMMANDS, send_command
 from .cursor import CursorCompositor, cursor_provider
-from .theme import stylesheet, use_german_key_names
-from .widgets import GAP, KeyButton, ScreenPair, ScreenSelect
+from .theme import font, prepare, stylesheet
+from .widgets import (INSET, Action, BottomSheet, IconButton, Option, OutputView, ScreenChoice,
+                      inset, text)
 
 APP_ID = "io.beamhold.BeamHold"
 
@@ -169,22 +170,6 @@ class Projector(QWidget):
         super().closeEvent(event)
 
 
-def label(text, name=None, wrap=False):
-    widget = QLabel(text)
-    if name:
-        widget.setObjectName(name)
-    widget.setWordWrap(wrap)
-    return widget
-
-
-def set_property(widget, name, value):
-    """Set a property that the stylesheet reads, and restyle the widget."""
-    if widget.property(name) != value:
-        widget.setProperty(name, value)
-        widget.style().unpolish(widget)
-        widget.style().polish(widget)
-
-
 def screen_names(screens):
     names = [screen.name().removeprefix("\\\\.\\") or "Bildschirm" for screen in screens]
     return [f"{name} ({i + 1})" if names.count(name) > 1 else name for i, name in enumerate(names)]
@@ -195,7 +180,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("BeamHold " + __version__)
         self.setWindowIcon(icon())
-        self.setMinimumWidth(560)
+        self.setMinimumSize(360, 500)
+        self.resize(390, 660)
         self.settings = QSettings()
         self.state = ProjectionState()
         self.projector = None
@@ -208,7 +194,8 @@ class MainWindow(QMainWindow):
         self.demo = False
         self.closing = False
         self.failure = ""
-        self.registered_key = None
+        self.frozen_at = ""
+        self.announced = "Aus"
         self.started_at = 0.0
         self.first_frame_at = None
         self.frames = 0
@@ -246,118 +233,184 @@ class MainWindow(QMainWindow):
         if not no_hotkey:
             QTimer.singleShot(150, self.apply_hotkey)
         else:
-            self.key_status.setText("Kein globaler Shortcut registriert.")
-            self.key_button.show()
+            self.show_key_status("Kein globaler Shortcut registriert.")
 
     def build_ui(self):
-        use_german_key_names(QApplication.instance())
+        prepare(QApplication.instance())
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(28, 24, 28, 16)
-        layout.setSpacing(0)
-        self.status_title = label("Bereit", "headline")
-        layout.addWidget(self.status_title)
-        layout.addSpacing(4)
-        self.status_detail = label("", "detail", True)
-        self.status_detail.setAlignment(Qt.AlignmentFlag.AlignTop)
-        # Two lines stay reserved, so an error does not move the buttons.
-        self.status_detail.setMinimumHeight(44)
-        layout.addWidget(self.status_detail)
-        layout.addSpacing(8)
-
-        self.screens_view = ScreenPair()
-        layout.addWidget(self.screens_view, 1)
-        layout.addSpacing(8)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(GAP)
-        grid.setVerticalSpacing(6)
-        for column, (title, purpose, attr) in enumerate((("Laptop", "Quelle", "source_combo"), ("Beamer", "Ausgabe", "target_combo"))):
-            combo = ScreenSelect()
-            combo.setMinimumContentsLength(12)
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.setAccessibleName(f"{title} · {purpose}")
-            combo.currentIndexChanged.connect(self.show_screens)
-            setattr(self, attr, combo)
-            grid.addWidget(label(title, "caption"), 0, column)
-            grid.addWidget(combo, 1, column)
-            grid.setColumnStretch(column, 1)
-        layout.addLayout(grid)
-        layout.addSpacing(6)
-        self.screen_hint = label("", "small", True)
-        policy = self.screen_hint.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self.screen_hint.setSizePolicy(policy)
-        layout.addWidget(self.screen_hint)
-        layout.addSpacing(16)
-
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.freeze_button = KeyButton("Einfrieren")
-        self.freeze_button.setProperty("primary", True)
-        self.freeze_button.clicked.connect(self.toggle)
-        self.black_button = QPushButton("Schwarz")
-        self.black_button.clicked.connect(self.black)
-        self.start_button = KeyButton("Starten")
-        self.start_button.clicked.connect(self.start_or_stop)
-        self.demo_button = QPushButton("Demo ohne Beamer")
-        self.demo_button.clicked.connect(self.start_demo)
-        self.action_row = row
-        for button in (self.freeze_button, self.black_button, self.start_button, self.demo_button):
-            row.addWidget(button)
-        layout.addLayout(row)
-        layout.addSpacing(20)
-
-        divider = QFrame()
-        divider.setObjectName("divider")
-        divider.setFixedHeight(1)
-        layout.addWidget(divider)
-        layout.addSpacing(14)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        key_label = label("Taste zum Einfrieren", "caption")
-        row.addWidget(key_label)
-        row.addSpacing(8)
-        self.key_edit = QKeySequenceEdit(QKeySequence(self.settings.value("hotkey", "Ctrl+Alt+F")))
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.pages = QStackedWidget()
+        layout.addWidget(self.pages)
+        self.pages.addWidget(self.build_output_page())
+        self.pages.addWidget(self.build_settings_page())
+        self.key_edit = QKeySequenceEdit(self.saved_key())
         self.key_edit.setMaximumSequenceLength(1)
-        self.key_edit.setAccessibleName("Freeze-Shortcut")
-        self.key_edit.keySequenceChanged.connect(self.key_edited)
-        key_label.setBuddy(self.key_edit)
-        row.addWidget(self.key_edit, 1)
-        self.key_button = QPushButton("Übernehmen")
-        self.key_button.setObjectName("apply")
-        self.key_button.clicked.connect(self.apply_hotkey)
-        self.key_button.hide()
-        row.addWidget(self.key_button)
-        layout.addLayout(row)
-        layout.addSpacing(6)
-        self.key_status = label("Shortcut wird vorbereitet …", "small", True)
-        layout.addWidget(self.key_status)
-        layout.addSpacing(14)
-        self.stats = label("Nur lokal, keine Aufzeichnung", "small")
-        layout.addWidget(self.stats)
-        self.start_button.setFocus()
+        self.key_edit.setAccessibleName("Taste zum Einfrieren")
+        self.key_edit.setFont(font("page"))
+        self.key_edit.setFixedHeight(48)
+        self.key_sheet = BottomSheet(root, "Taste zum Einfrieren", self.key_edit)
+        self.key_sheet.saved.connect(self.apply_hotkey)
+        self.key_sheet.cancelled.connect(self.close_key_sheet)
+        self.off_option.setFocus()
         self.apply_theme()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self.apply_theme)
+
+    @staticmethod
+    def page():
+        """A scrolling page with one centred column."""
+        page = QWidget()
+        page.setObjectName("page")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(32 - INSET, 0, 32 - INSET, 0)
+        column = QWidget()
+        column.setMaximumWidth(480 + 2 * INSET)
+        row.addWidget(column)
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 32)
+        layout.setSpacing(0)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        area.setWidget(page)
+        return area, layout
+
+    def build_output_page(self):
+        area, layout = self.page()
+        layout.addSpacing(24)
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        titles = QVBoxLayout()
+        titles.setSpacing(4)
+        self.status_line = text("", "small", muted=True)
+        self.status_line.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        titles.addWidget(self.status_line)
+        titles.addWidget(text("Beamer", "title"))
+        head.addLayout(titles, 1)
+        self.settings_button = IconButton("settings", "Einstellungen")
+        self.settings_button.clicked.connect(self.open_settings)
+        head.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignTop)
+        head.setContentsMargins(INSET, 0, 0, 0)
+        layout.addLayout(head)
+        layout.addSpacing(32)
+        self.output_view = OutputView()
+        layout.addLayout(inset(self.output_view))
+        layout.addSpacing(32)
+        layout.addLayout(inset(text("Der Beamer zeigt", "small", muted=True)))
+        layout.addSpacing(4)
+        group = QWidget()
+        group.setAccessibleName("Der Beamer zeigt")
+        rows = QVBoxLayout(group)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(0)
+        self.live_option, self.freeze_option, self.black_option, self.off_option = (
+            Option(name) for name in ("Live", "Standbild", "Schwarz", "Aus"))
+        for option, action in ((self.live_option, self.choose_live), (self.freeze_option, self.choose_freeze),
+                               (self.black_option, self.black), (self.off_option, self.choose_off)):
+            option.clicked.connect(action)
+            rows.addWidget(option)
+        layout.addWidget(group)
+        layout.addStretch(1)
+        return area
+
+    def build_settings_page(self):
+        area, layout = self.page()
+        self.back_button = IconButton("back", "Zurück zu Beamer", label="Beamer")
+        self.back_button.clicked.connect(self.close_settings)
+        layout.addSpacing(4)
+        layout.addWidget(self.back_button)
+        layout.addSpacing(12)
+        layout.addLayout(inset(text("Einstellungen", "page")))
+        layout.addSpacing(32)
+        self.source_label = text("Laptop", "small", muted=True)
+        self.source_combo = ScreenChoice("Laptop")
+        self.target_combo = ScreenChoice("Beamer")
+        for title, choice, other in ((self.source_label, self.source_combo, self.target_combo),
+                                     (text("Beamer", "small", muted=True), self.target_combo, self.source_combo)):
+            choice.chosen.connect(lambda index, previous, o=other: self.keep_screens_apart(o, index, previous))
+            column = QVBoxLayout()
+            column.setSpacing(4)
+            column.addLayout(inset(title))
+            column.addWidget(choice)
+            column.setContentsMargins(0, 0, 0, 32)
+            layout.addLayout(column)
+        layout.addLayout(inset(text("Taste", "small", muted=True)))
+        layout.addSpacing(4)
+        self.key_row = Action("Einfrieren")
+        self.key_row.clicked.connect(self.open_key_sheet)
+        layout.addWidget(self.key_row)
+        self.key_status = text("Shortcut wird vorbereitet …", "small", wrap=True)
+        layout.addLayout(inset(self.key_status))
+        layout.addSpacing(32)
+        layout.addLayout(inset(text("Test", "small", muted=True)))
+        layout.addSpacing(4)
+        self.demo_button = Action("Demo ohne Beamer", icon="screen")
+        self.demo_button.clicked.connect(self.start_demo)
+        layout.addWidget(self.demo_button)
+        layout.addSpacing(32)
+        self.screen_hint = text("", "small", muted=True, wrap=True)
+        layout.addLayout(inset(self.screen_hint))
+        layout.addStretch(1)
+        return area
 
     @Slot()
     def apply_theme(self, *_):
         self.setStyleSheet(stylesheet())
 
-    @Slot()
-    def key_edited(self, *_):
-        # The field also reports a change when it only gains or loses focus.
-        self.key_button.setVisible(self.key_edit.keySequence() != self.registered_key)
+    def open_settings(self):
+        self.pages.setCurrentIndex(1)
+        self.back_button.setFocus(Qt.FocusReason.TabFocusReason if self.settings_button.ring else Qt.FocusReason.OtherFocusReason)
 
-    @Slot()
-    def show_screens(self, *_):
-        screens = [combo.currentData() for combo in (self.source_combo, self.target_combo)]
-        connected = None not in screens and screens[0] is not screens[1]
-        ratios = [16 / 9 if s is None else s.geometry().width() / max(1, s.geometry().height()) for s in screens]
-        if not connected:
-            ratios[1] = 16 / 9
-        self.screens_view.set_screens(ratios, connected)
+    def close_settings(self):
+        self.pages.setCurrentIndex(0)
+        self.settings_button.setFocus(Qt.FocusReason.TabFocusReason if self.back_button.ring else Qt.FocusReason.OtherFocusReason)
+
+    def saved_key(self):
+        return QKeySequence(self.settings.value("hotkey", "Ctrl+Alt+F"))
+
+    def open_key_sheet(self):
+        self.key_edit.setKeySequence(self.saved_key())
+        self.key_sheet.open()
+
+    def close_key_sheet(self):
+        self.key_sheet.hide()
+        self.key_edit.setKeySequence(self.saved_key())
+        self.key_row.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def show_key_status(self, message, key=""):
+        """Failures stay readable in the settings. A working key only needs its name."""
+        self.key_status.setText(message)
+        self.key_status.setVisible(not key)
+        self.key_row.set_value(key or "Nicht aktiv")
+        self.freeze_option.set_value(key)
+
+    def keep_screens_apart(self, other, index, previous):
+        # Laptop and projector are always two displays: choosing the other's one swaps them.
+        if other.current == index:
+            other.setCurrentIndex(previous)
+        self.failure = ""
+        self.update_ui()
+
+    def choose_live(self):
+        if self.state.mode in (Mode.STOPPED, Mode.ERROR):
+            self.start_capture()
+        else:
+            self.live()
+
+    def choose_freeze(self):
+        # From black, show the current picture and hold it at once.
+        if self.state.mode == Mode.BLACK:
+            self.live()
+        if self.state.mode == Mode.LIVE:
+            self.freeze()
+        self.update_ui()
+
+    def choose_off(self):
+        self.failure = ""
+        self.stop()
 
     def build_tray(self):
         self.tray = QSystemTrayIcon(icon(), self)
@@ -385,7 +438,7 @@ class MainWindow(QMainWindow):
             combo.clear()
             for name, screen in zip(screen_names(screens), screens):
                 size = screen.size()
-                combo.addItem(f"{name}, {size.width()} × {size.height()}", screen)
+                combo.addItem(name, screen, f"{size.width()} × {size.height()}")
         if not screens:
             return
         preferred = self.screen() if self.screen() in screens else QGuiApplication.primaryScreen()
@@ -393,11 +446,11 @@ class MainWindow(QMainWindow):
         self.source_combo.setCurrentIndex(source)
         target = screens.index(old_target) if old_target in screens and old_target is not screens[source] else next((i for i in range(len(screens)) if i != source), source)
         self.target_combo.setCurrentIndex(target)
-        if self.wayland:
-            self.source_combo.setEnabled(False)
-            self.screen_hint.setText("Wayland: Laptop im Freigabedialog wählen. Beamer auf „Erweitern“ stellen.")
-        else:
-            self.screen_hint.setText("Beamer im System auf „Erweitern“ stellen." if len(screens) > 1 else "Ein Bildschirm erkannt. Beamer anschließen und „Erweitern“ wählen.")
+        # On Wayland the desktop asks which screen to share.
+        self.source_label.setVisible(not self.wayland)
+        self.source_combo.setVisible(not self.wayland)
+        self.screen_hint.setText(("Laptop im Freigabedialog wählen. " if self.wayland else "")
+                                 + "Beamer im System auf „Erweitern“ stellen. Nur lokal, keine Aufzeichnung.")
 
     def watch_screens(self):
         for screen in QGuiApplication.screens():
@@ -423,27 +476,25 @@ class MainWindow(QMainWindow):
         try:
             parse_shortcut(text)
         except ValueError as exc:
-            self.hotkey_status(False, str(exc))
+            if self.key_sheet.isVisible():
+                self.key_sheet.show_problem(str(exc))
+            else:
+                self.hotkey_status(False, str(exc))
             return
         self.settings.setValue("hotkey", text)
-        set_property(self.key_status, "result", "")
-        self.key_status.setText("Shortcut wird registriert …")
+        if self.key_sheet.isVisible():
+            self.close_key_sheet()
+        self.show_key_status("Shortcut wird registriert …")
         self.hotkey.start(text, self.wayland)
 
     @Slot(bool, str)
     def hotkey_status(self, ok, message):
-        sequence = self.key_edit.keySequence()
+        sequence = self.saved_key()
         native = sequence.toString(QKeySequence.SequenceFormat.NativeText)
-        portable = sequence.toString(QKeySequence.SequenceFormat.PortableText)
-        if portable:
-            message = message.replace(portable, native)
-        self.key_status.setText(message)
-        set_property(self.key_status, "result", "ok" if ok else "failed")
-        self.registered_key = sequence if ok else None
-        self.key_button.setVisible(not ok)
+        message = message.replace(sequence.toString(QKeySequence.SequenceFormat.PortableText), native)
         # Wayland desktops may assign another key than the one asked for.
         key = message.partition(" · ")[2] if self.wayland else native
-        self.freeze_button.set_key(key if ok else "")
+        self.show_key_status(message, (key or native) if ok else "")
 
     def dispose_projector(self):
         if self.projector:
@@ -465,12 +516,6 @@ class MainWindow(QMainWindow):
     def output_misplaced(self, message):
         self.fail(message, close_output=True)
         self.show_panel()
-
-    def start_or_stop(self):
-        if self.state.mode not in (Mode.STOPPED, Mode.ERROR):
-            self.stop()
-        else:
-            self.start_capture()
 
     def begin(self, demo=False):
         self.failure = ""
@@ -517,6 +562,7 @@ class MainWindow(QMainWindow):
     def start_demo(self):
         if self.state.mode not in (Mode.STOPPED, Mode.ERROR):
             self.stop()
+        self.pages.setCurrentIndex(0)
         self.begin(True)
         self.demo_timer.start()
         self.demo_frame()
@@ -595,6 +641,7 @@ class MainWindow(QMainWindow):
     def freeze(self):
         try:
             if self.state.freeze(self.snapshot):
+                self.frozen_at = time.strftime("%H:%M")
                 self.projector.display(self.state.presented)
         except Exception as exc:
             self.fail(str(exc))
@@ -667,54 +714,52 @@ class MainWindow(QMainWindow):
         now = time.monotonic()
         self.rate = (self.frames - self.last_frames) / max(0.01, now - self.interval_at)
         self.interval_at, self.last_frames = now, self.frames
-        active = self.state.mode not in (Mode.STOPPED, Mode.ERROR)
-        self.stats.setText("Nur lokal, keine Aufzeichnung" + (f" · {self.rate:.0f} neue Bilder/s" if active else ""))
         # Static desktops may produce zero new frames. That is not a capture error.
         if self.state.mode == Mode.STARTING and now - self.started_at > 15:
-            self.status_detail.setText("Warte auf das erste Bild. Unter Wayland den Bildschirm im Freigabedialog auswählen; bei Problemen stoppen und erneut starten.")
+            self.output_view.show_state("empty", "Noch kein Bild. Bildschirm im Freigabedialog wählen oder auf Aus stellen und neu starten.")
 
     def update_ui(self):
         mode = self.state.mode
-        output = "im Testfenster" if self.demo else "am Beamer"
-        title, detail, color, sign = {
-            Mode.STOPPED: ("Bereit", "Zeig deinen Bildschirm am Beamer und halte das Bild mit einer Taste an.", "#a0ada6", "outline"),
-            Mode.STARTING: ("Verbinden …", "Warte auf das erste Bild.", "#a0ada6", "outline"),
-            Mode.LIVE: ("Live " + output, "Das Testbild läuft." if self.demo else "Alle sehen, was du gerade machst.", "#82e4c4", "screen"),
-            Mode.FROZEN: ("Standbild " + output, "Das Testbild steht." if self.demo else "Du kannst am Laptop weiterarbeiten, das Bild am Beamer bleibt stehen.", "#8fd0f2", "bars"),
-            Mode.BLACK: ("Schwarz " + output, "Die Ausgabe ist schwarz, bis du wieder live gehst.", "#a0ada6", "outline"),
-            Mode.ERROR: ("Angehalten", "Verbindung und Bildschirmfreigabe prüfen.", "#f2a07e", "outline"),
+        source, target = self.source_combo.currentData(), self.target_combo.currentData()
+        connected = None not in (source, target) and source is not target
+        name = "Testfenster" if self.demo and mode != Mode.STOPPED else self.target_combo.currentText() if connected else "Kein Beamer"
+        # After an error the output window may stay open in black.
+        black = mode == Mode.BLACK or (mode == Mode.ERROR and self.projector is not None)
+        state, option, color, sign = {
+            Mode.STOPPED: ("Aus", self.off_option, "#a3a39f", "outline"),
+            Mode.STARTING: ("Verbinden", self.live_option, "#a3a39f", "outline"),
+            Mode.LIVE: ("Live", self.live_option, "#82e4c4", "screen"),
+            Mode.FROZEN: ("Standbild", self.freeze_option, "#f5f5f3", "bars"),
+            Mode.BLACK: ("Schwarz", self.black_option, "#a3a39f", "outline"),
+            Mode.ERROR: ("Angehalten", self.black_option if black else self.off_option, "#f2a07e", "outline"),
         }[mode]
-        if self.failure and mode == Mode.STOPPED:
-            title = "Start nicht möglich"
-        if title != self.status_title.text():
-            self.status_title.setText(title)
-            QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self.status_title, title))
-        self.status_detail.setText(self.failure or detail)
-        set_property(self.status_detail, "problem", bool(self.failure))
-        picture = self.state.presented.toImage() if mode == Mode.FROZEN else None
-        self.screens_view.set_state(mode, self.demo, picture)
+        self.status_line.setText(name + (f", seit {self.frozen_at}" if mode == Mode.FROZEN else ""))
+        fill, message, picture = "empty", self.failure, None
+        if mode == Mode.STOPPED and not self.failure and not connected:
+            message = "Beamer anschließen und im System „Erweitern“ wählen."
+        elif mode == Mode.STARTING:
+            message = "Verbinden …"
+        elif mode == Mode.LIVE:
+            fill, message = "live", "Testbild läuft" if self.demo else "Dein Bildschirm"
+        elif mode == Mode.FROZEN:
+            picture = self.state.presented.toImage()
+        elif mode == Mode.BLACK:
+            fill = "black"
+        self.output_view.show_state(fill, message, picture)
 
+        ready = mode in (Mode.LIVE, Mode.FROZEN, Mode.BLACK) and self.state.latest is not None
+        self.freeze_option.setEnabled(ready)
+        self.black_option.setEnabled(ready or black)
+        option.setChecked(True)
         active = mode not in (Mode.STOPPED, Mode.ERROR)
-        had_focus = self.start_button.hasFocus() or self.demo_button.hasFocus()
-        self.start_button.setText("Stoppen" if active else "Starten")
-        set_property(self.start_button, "primary", not active)
-        self.freeze_button.setText("Wieder live" if mode in (Mode.FROZEN, Mode.BLACK) else "Einfrieren")
-        self.freeze_button.setEnabled(mode in (Mode.LIVE, Mode.FROZEN, Mode.BLACK) and self.state.latest is not None)
-        self.black_button.setEnabled(active and mode != Mode.BLACK)
-        self.screen_hint.setVisible(not active)
-        self.freeze_button.setVisible(active)
-        self.black_button.setVisible(active)
-        self.demo_button.setVisible(not active)
-        self.action_row.setStretchFactor(self.freeze_button, 1)
-        self.action_row.setStretchFactor(self.start_button, 0 if active else 1)
-        if active and had_focus and self.freeze_button.isEnabled():
-            # Space should freeze next, not stop what was just started.
-            self.freeze_button.setFocus(Qt.FocusReason.TabFocusReason if self.start_button.ring
-                                        else Qt.FocusReason.OtherFocusReason)
-        self.source_combo.setEnabled(not active and not self.wayland)
+        self.source_combo.setEnabled(not active)
         self.target_combo.setEnabled(not active)
+        self.demo_button.setEnabled(not active)
         self.tray.setIcon(icon(color, sign))
-        self.tray.setToolTip("BeamHold · " + title)
+        self.tray.setToolTip("BeamHold · " + state)
+        if state != self.announced:
+            self.announced = state
+            QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self.output_view, "Beamer: " + state))
 
     def status_data(self):
         def screen_data(screen):
