@@ -12,7 +12,7 @@ Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen 
 
 ## Projektstatus
 
-Version 0.1.3 wurde vom Autor unter Windows mit einem EPSON-Beamer für Spiegelung und Freeze bestätigt. Die aktuelle Version 0.1.5 zeichnet zusätzlich den Mauszeiger direkt in die Videobilder ein; ihr abschließender Beamer-Test steht noch aus. 33 lokale Windows-Tests und ein Test des Windows-Pakets bestehen. Unter Linux sind Spiegelung und Freeze auf X11 sowie die Spiegelung auf Wayland mit zwei virtuellen Monitoren geprüft, noch nicht mit einem echten Beamer. Details: [TESTREPORT.md](TESTREPORT.md).
+Version 0.1.3 wurde vom Autor unter Windows mit einem EPSON-Beamer für Spiegelung und Freeze bestätigt. Die aktuelle Version 0.1.5 zeichnet zusätzlich den Mauszeiger direkt in die Videobilder ein; ihr abschließender Beamer-Test steht noch aus. 33 lokale Windows-Tests und ein Test des Windows-Pakets bestehen. Unter Linux sind Spiegelung und Freeze auf X11, KDE Plasma 6, GNOME und Hyprland mit zwei virtuellen Monitoren geprüft, noch nicht mit einem echten Beamer. Details: [TESTREPORT.md](TESTREPORT.md).
 
 Die sechs Entwicklungsstände haben jeweils einen eigenen Commit. Für 0.1.0 und 0.1.1 sind nur Artefakt-Nachweise erhalten; vollständige Quellstände beginnen mit 0.1.2. Die Historie wurde nachträglich importiert, ohne rückdatierte Commits. Siehe [Versionshistorie](CHANGELOG.md) und [Archivnachweise](history/README.md).
 

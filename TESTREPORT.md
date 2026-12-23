@@ -45,15 +45,20 @@ Alle alten BeamHold-Fenster schließen, 0.1.5 öffnen und die Versionsnummer in 
 
 ## Linux
 
-23. Dezember 2026 · Ubuntu 24.04 (Container, ohne GPU) · Python 3.13 · PySide6 6.12.1 · Stand nach 0.1.5
+23. Dezember 2026 · Ubuntu 24.04 (Container) und NixOS unstable (VM), beide ohne GPU · Python 3.13 · PySide6 6.12.1 · Stand nach 0.1.5 mit neuer Oberfläche
 
-Alle Prüfungen liefen mit zwei virtuellen Monitoren (1280×720 und 1920×1080). Ein echter Laptop mit Beamer unter Linux wurde noch nicht getestet.
+Alle Prüfungen liefen mit zwei virtuellen Monitoren (1280×720 und 1920×1080). Ein echter Laptop mit Beamer unter Linux wurde noch nicht getestet. Ohne GPU lässt sich nicht beurteilen, wie flüssig das Bild läuft.
 
-- Automatische Tests: 34 bestanden, 3 Windows-Tests übersprungen.
-- X11: je 12 Starts ohne Fenstermanager sowie mit Openbox, i3, Xfwm4 und Metacity. Ausgabe jedes Mal auf dem richtigen Monitor. Vorher scheiterten 9 von 12 (Openbox) beziehungsweise alle Starts (i3, Xfwm4).
+- Automatische Tests: 39 bestanden, 3 Windows-Tests übersprungen.
+- X11: je 12 Starts ohne Fenstermanager sowie mit Openbox, i3, Xfwm4 und Metacity, 60 von 60 mit Bild auf dem richtigen Monitor. Vor der Korrektur scheiterten 9 von 12 (Openbox) beziehungsweise alle Starts (i3, Xfwm4).
 - X11: Strg+Alt+F über simulierte Tastendrücke, Standbild bei weiterlaufendem Laptop-Bildschirm, Fortsetzen und eingezeichneter Mauszeiger per Bildschirmfoto geprüft.
-- Wayland: Sway mit PipeWire und xdg-desktop-portal-wlr, 6 von 6 Starts mit Bild auf dem richtigen Monitor, auch bei einer auf 30 Hz begrenzten Aufnahme. Der Mauszeiger ist nicht im Bild.
-- Wayland-Shortcut: xdg-desktop-portal aus Ubuntu 24.04 und Version 1.22.1 mit simuliertem Desktop-Backend. KDE, GNOME und Hyprland wurden nicht getestet.
+- KDE Plasma 6.8 (KWin und xdg-desktop-portal-kde in der VM, ohne Plasma-Leiste): Shortcut-Dialog und Freigabedialog bestätigt, Live auf dem richtigen Monitor, Standbild und Fortsetzen mit Strg+Alt+F über die virtuelle Tastatur. KWin stürzte ohne GPU zweimal ab und lief danach mit `KWIN_DRM_USE_MODIFIERS=0` und `KWIN_DRM_NO_AMS=1` stabil.
+- KDE Plasma 5.27 (virtuell): Oberfläche und Freigabedialog funktionieren, es kam aber kein Bild an. Ob das am virtuellen KWin oder an BeamHold liegt, ist offen.
+- GNOME 46: Freigabedialog bestätigt, Live auf dem richtigen Monitor, Standbild und Fortsetzen über die Befehle `--freeze` und `--live`. GNOME 46 hat kein Portal für globale Shortcuts; die App weist auf `beamhold --toggle` hin.
+- Hyprland (VM): Live auf dem richtigen Monitor, Standbild und Fortsetzen mit Strg+Alt+F nach der Zeile aus der README. Das Auswahlfenster von Hyprland öffnete sich in der VM nicht und wurde durch eine feste Auswahl ersetzt.
+- Sway mit PipeWire und xdg-desktop-portal-wlr: 6 von 6 Starts mit Bild auf dem richtigen Monitor, auch bei einer auf 30 Hz begrenzten Aufnahme.
+- Unter Wayland ist der Mauszeiger auf keinem Desktop im Bild.
 - Installationsskript: Installation, Start und Deinstallation in einem leeren Benutzerordner.
-- NixOS: Paket mit `nixos-unstable` gebaut und unter X11 gestartet. Das ist kein Test auf einem vollständigen NixOS-System.
+- NixOS: Paket mit `nixos-unstable` gebaut, unter X11 und in der NixOS-VM gestartet.
 - Arch: Paket mit `makepkg` unter Ubuntu gebaut, ohne Prüfung der Arch-Abhängigkeiten. Auf Arch nicht getestet.
+- Windows: Der Workflow `windows.yml` testet diesen Stand auf einer Windows-VM von GitHub mit zweitem virtuellem Monitor und bedient dabei die fertige EXE.
