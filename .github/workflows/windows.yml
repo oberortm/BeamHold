@@ -1,0 +1,33 @@
+name: Windows
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: App bauen
+        run: ./packaging/build-windows.ps1
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+      - name: Zweiten Monitor anlegen
+        run: ./tests/windows/add-monitor.ps1
+      - name: Fertige App mit zwei Monitoren bedienen
+        run: python tests/windows/two_monitors.py dist/BeamHold/BeamHold.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bilder
+          path: shots
