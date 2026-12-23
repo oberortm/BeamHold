@@ -189,3 +189,101 @@ def test_wayland_capture_leaves_the_frame_rate_to_the_desktop(monkeypatch):
         assert rates == expected
         window.stop()
     window.close()
+
+
+def test_window_shows_held_picture_and_state():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    assert window.off_option.isChecked()
+    assert not window.freeze_option.isEnabled() and not window.black_option.isEnabled()
+    window.begin(demo=True)
+    window.mailbox.put(solid('red'))
+    window.on_frame()
+    assert window.live_option.isChecked()
+    assert window.output_view.picture is None  # Never a live thumbnail.
+    window.freeze_option.click()
+    window.mailbox.put(solid('blue'))
+    window.on_frame()
+    assert window.state.mode == Mode.FROZEN
+    assert window.output_view.picture.pixelColor(0, 0) == QColor('red')
+    window.black_option.click()
+    assert window.state.mode == Mode.BLACK and color_of(window) == QColor('black')
+    window.freeze_option.click()
+    assert window.state.mode == Mode.FROZEN and color_of(window) == QColor('blue')
+    window.live_option.click()
+    assert window.state.mode == Mode.LIVE
+    window.fail('Test')  # The output window stays open in black.
+    assert window.black_option.isChecked()
+    window.off_option.click()
+    assert window.projector is None and window.off_option.isChecked() and not window.failure
+    window.close()
+
+
+def test_live_without_projector_returns_to_off_and_says_why():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    window.live_option.click()
+    assert window.off_option.isChecked()
+    assert window.output_view.message == window.failure != ""
+    window.close()
+
+
+def test_choosing_the_other_display_swaps_them():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    for choice in (window.source_combo, window.target_combo):
+        choice.clear()
+        choice.addItem("laptop", "laptop")
+        choice.addItem("beamer", "beamer")
+    window.target_combo.setCurrentIndex(1)
+    window.source_combo.options[1].click()
+    assert window.source_combo.currentData() == "beamer"
+    assert window.target_combo.currentData() == "laptop"
+    window.close()
+
+
+def test_shortcut_is_only_shown_when_registered_and_cancel_keeps_it(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    stored = {}
+    monkeypatch.setattr(window.settings, "value", lambda key, default: stored.get(key, default))
+    monkeypatch.setattr(window.settings, "setValue", stored.__setitem__)
+    started = []
+    monkeypatch.setattr(window.hotkey, "start", lambda text, wayland: started.append(text))
+    window.show()
+    window.open_settings()
+    window.hotkey_status(True, "Global aktiv · Ctrl+Alt+F")
+    assert window.freeze_option.value and window.key_status.isHidden()
+    window.open_key_sheet()
+    window.key_edit.setKeySequence("Ctrl+Alt+P")
+    window.key_sheet.cancel.click()
+    assert not started and not stored
+    window.open_key_sheet()
+    window.key_edit.setKeySequence("P")
+    window.key_sheet.save.click()
+    assert window.key_sheet.isVisible() and window.key_sheet.problem.text() and not started
+    window.key_edit.setKeySequence("Ctrl+Alt+P")
+    window.key_sheet.save.click()
+    assert started == ["Ctrl+Alt+P"] and not window.key_sheet.isVisible()
+    window.hotkey_status(False, "Tastenkombination bereits belegt")
+    assert not window.freeze_option.value and not window.key_status.isHidden()
+    window.close()
+
+
+def test_arrow_keys_move_without_changing_the_output():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    window.show()
+    window.activateWindow()
+    window.begin(demo=True)
+    window.mailbox.put(solid('red'))
+    window.on_frame()
+    window.freeze()
+    window.freeze_option.setFocus()
+    QTest.keyClick(window.freeze_option, Qt.Key.Key_Up)
+    assert window.state.mode == Mode.FROZEN
+    QTest.keyClick(window.live_option, Qt.Key.Key_Return)
+    assert window.state.mode == Mode.LIVE
+    window.close()

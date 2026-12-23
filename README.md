@@ -4,6 +4,10 @@ Von **[oberortm](https://github.com/oberortm)** · [MIT-Lizenz](LICENSE)
 
 Eigene, lokale Desktop-App zum Spiegeln und Einfrieren eines Laptop-Bildschirms auf einem Beamer. Kein OBS erforderlich. Version **0.1.5**, minimalistische Oberfläche.
 
+![BeamHold in den Zuständen Live und Standbild, hell und dunkel](docs/beamhold.png)
+
+Oben steht, was der Beamer zeigt, darunter wählst du **Live**, **Standbild**, **Schwarz** oder **Aus**. Beim Standbild siehst du genau das Bild, das am Beamer stehen bleibt. Bildschirme, Taste und Demo liegen in den Einstellungen oben rechts. Hell oder dunkel richtet sich nach dem System.
+
 Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen im System auf **Erweitern** stehen, damit BeamHold das Beamerbild unabhängig vom Laptop anhalten kann.
 
 ## Projektstatus
@@ -48,15 +52,15 @@ Das Ergebnis liegt unter `dist/BeamHold/BeamHold.exe`. Den gesamten Ordner einsc
 ## Verwendung
 
 1. HDMI anschließen und in den Anzeigeeinstellungen **Erweitern** auswählen.
-2. BeamHold auf dem Laptop öffnen. In BeamHold den Laptop als **Quelle** und den Beamer als **Beamer** auswählen.
-3. Gewünschte Tastenkombination eintragen und **Übernehmen** drücken. Standard: **Strg+Alt+F**. Erst bei „Global aktiv“ ist sie registriert.
-4. **Starten** drücken und die App minimieren. Der Beamer zeigt den Laptop-Bildschirm.
+2. BeamHold auf dem Laptop öffnen. In den Einstellungen unter **Laptop** und **Beamer** prüfen, ob die Bildschirme stimmen.
+3. Bei Bedarf dort unter **Taste** eine andere Kombination eintragen und mit dem Haken übernehmen. Standard: **Strg+Alt+F**. Nur wenn sie neben **Standbild** steht, ist sie registriert.
+4. **Live** wählen und die App minimieren. Der Beamer zeigt den Laptop-Bildschirm.
 5. Shortcut drücken: **Standbild**. Erst danach zu privaten Mitschriften wechseln.
 6. Zuerst zur gewünschten Präsentation zurückwechseln, dann den Shortcut nochmals drücken: **Live**.
 
-**Demo ohne Beamer** öffnet ein bewegtes Testbild mit Uhr. Es nimmt deinen Bildschirm nicht auf. Du kannst Freeze, Fortsetzen und Schwarzbild damit testen.
+**Demo ohne Beamer** in den Einstellungen öffnet ein bewegtes Testbild mit Uhr. Es nimmt deinen Bildschirm nicht auf. Du kannst Freeze, Fortsetzen und Schwarzbild damit testen.
 
-**Schwarz** macht die Ausgabe schwarz. **Stoppen** beendet die Bildschirmaufnahme und schließt das Ausgabefenster. Beim Beenden der App wird auch das Ausgabefenster geschlossen. Dann erscheint wieder der normale erweiterte Desktop.
+**Schwarz** macht die Ausgabe schwarz. Wählst du danach **Standbild**, wird der aktuelle Bildschirm gezeigt und sofort gehalten. **Aus** beendet die Bildschirmaufnahme und schließt das Ausgabefenster. Mit den Pfeiltasten wechselst du nur den Fokus, erst Leertaste oder Enter schaltet um. Beim Beenden der App wird auch das Ausgabefenster geschlossen. Dann erscheint wieder der normale erweiterte Desktop.
 
 ## Linux: Installation für alle Distributionen
 
@@ -168,7 +172,7 @@ Die Befehle steuern nur die bereits laufende Instanz desselben Benutzers. Es wir
 
 BeamHold verwendet lokale Bildschirmaufnahme und direkte Videoausgabe. Es gibt keinen Netzwerkstream, Encoder oder absichtlich hinzugefügten Puffer. Neue Bilder werden in einer einzelnen Mailbox zusammengefasst, statt eine Warteschlange aufzubauen. Unter Windows und X11 wird die Aufnahme auf Qt-Versionen mit entsprechender API auf höchstens 60 FPS begrenzt, unter Wayland bestimmt der Desktop die Rate; die tatsächlich mögliche Rate hängt von Display, Desktop und Hardware ab.
 
-Freeze hält eine eigene Pixelkopie des zuletzt an die Ausgabe übergebenen Bildes. Die Bildschirmaufnahme läuft intern weiter, sodass beim Fortsetzen direkt auf das neueste Bild gewechselt werden kann. Es werden keine Screenshots oder Videos gespeichert. Die Anzeige „neue Bilder/s“ kann auf einem unveränderten Desktop auf 0 sinken; das ist je nach Aufnahmeverfahren normal.
+Freeze hält eine eigene Pixelkopie des zuletzt an die Ausgabe übergebenen Bildes. Die Bildschirmaufnahme läuft intern weiter, sodass beim Fortsetzen direkt auf das neueste Bild gewechselt werden kann. Es werden keine Screenshots oder Videos gespeichert. Der Wert `capture_fps` in `beamhold --status` kann auf einem unveränderten Desktop auf 0 sinken; das ist je nach Aufnahmeverfahren normal.
 
 Eine bestimmte Ende-zu-Ende-Latenz oder ein exakt zur Tastendruckzeit bereits am Beamer ausgelesenes Bild ist nicht garantiert. Windows-/Desktop-Ausgabe, GPU und Beamer haben eigene Zeitabläufe. HDMI-Signale werden nicht hardwareseitig angehalten; die App zeigt ein Standbild in einem eigenen Vollbildfenster.
 
