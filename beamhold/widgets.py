@@ -238,7 +238,7 @@ class ScreenChoice(QWidget):
         self.current = -1
 
     def clear(self):
-        for option, _ in self.options:
+        for option in self.options:
             self.rows.removeWidget(option)
             option.hide()
             option.deleteLater()
@@ -249,7 +249,10 @@ class ScreenChoice(QWidget):
         option = Option(name, value)
         index = len(self.options)
         option.clicked.connect(lambda: self.choose(index))
-        self.options.append((option, screen))
+        # Qt keeps the screen. A Python reference would go stale once a window on that
+        # screen is deleted, and the next start would not find the projector.
+        option.setProperty("screen", screen)
+        self.options.append(option)
         self.rows.addWidget(option)
         if self.current < 0:
             self.setCurrentIndex(0)
@@ -261,13 +264,13 @@ class ScreenChoice(QWidget):
 
     def setCurrentIndex(self, index):
         self.current = index
-        self.options[index][0].setChecked(True)
+        self.options[index].setChecked(True)
 
     def currentData(self):
-        return self.options[self.current][1] if self.options else None
+        return self.options[self.current].property("screen") if self.options else None
 
     def currentText(self):
-        return self.options[self.current][0].text() if self.options else ""
+        return self.options[self.current].text() if self.options else ""
 
 
 class OutputView(QWidget):

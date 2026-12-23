@@ -192,7 +192,7 @@ def test_choosing_the_other_display_swaps_them():
         choice.addItem("laptop", "laptop")
         choice.addItem("beamer", "beamer")
     window.target_combo.setCurrentIndex(1)
-    window.source_combo.options[1][0].click()
+    window.source_combo.options[1].click()
     assert window.source_combo.currentData() == "beamer"
     assert window.target_combo.currentData() == "laptop"
     window.close()
