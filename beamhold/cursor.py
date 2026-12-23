@@ -173,7 +173,7 @@ def cursor_provider():
             return X11Cursor()
         except Exception as exc:  # Mirroring still works without the pointer.
             print(f"BeamHold: Mauszeiger nicht verfügbar: {exc}", file=sys.stderr)
-    return None  # On Wayland the portal embeds the pointer, if at all.
+    return None  # On Wayland the desktop draws the pointer, see pipewire.py.
 
 
 def cursor_rect(sample, source_rect, frame_size, output_rect):

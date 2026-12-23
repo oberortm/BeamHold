@@ -45,19 +45,20 @@ Alle alten BeamHold-Fenster schließen, 0.1.5 öffnen und die Versionsnummer in 
 
 ## Linux
 
-23. Dezember 2026 · Ubuntu 24.04 (Container) und NixOS unstable (VM), beide ohne GPU · Python 3.13 · PySide6 6.12.1 · Stand nach 0.1.5 mit neuer Oberfläche
+23. Dezember 2026 · Ubuntu 24.04 (Container) und NixOS unstable (VM), beide ohne GPU · Python 3.13 · PySide6 6.12.1 · Stand nach 0.1.5 mit neuer Oberfläche und eigener Wayland-Aufnahme
 
-Alle Prüfungen liefen mit zwei virtuellen Monitoren (1280×720 und 1920×1080). Ein echter Laptop mit Beamer unter Linux wurde noch nicht getestet. Ohne GPU lässt sich nicht beurteilen, wie flüssig das Bild läuft.
+Alle Prüfungen liefen mit zwei virtuellen Monitoren (1280×720 und 1920×1080). Ein echter Laptop mit Beamer unter Linux wurde noch nicht getestet. Die Messwerte zum Bildfluss stammen von reiner CPU-Darstellung; mit GPU und echtem Beamer können sie abweichen.
 
-- Automatische Tests: 39 bestanden, 3 Windows-Tests übersprungen.
-- X11: je 12 Starts ohne Fenstermanager sowie mit Openbox, i3, Xfwm4 und Metacity, 60 von 60 mit Bild auf dem richtigen Monitor. Vor der Korrektur scheiterten 9 von 12 (Openbox) beziehungsweise alle Starts (i3, Xfwm4).
+- Automatische Tests: 65 bestanden, 3 Windows-Tests übersprungen.
+- X11: je 12 Starts ohne Fenstermanager sowie mit Openbox, i3, Xfwm4 und Metacity, 60 von 60 mit Bild auf dem richtigen Monitor. Mit eigener Wayland-Aufnahme erneut 30 von 30. Vor der Korrektur scheiterten 9 von 12 (Openbox) beziehungsweise alle Starts (i3, Xfwm4).
 - X11: Strg+Alt+F über simulierte Tastendrücke, Standbild bei weiterlaufendem Laptop-Bildschirm, Fortsetzen und eingezeichneter Mauszeiger per Bildschirmfoto geprüft.
-- KDE Plasma 6.8 (KWin und xdg-desktop-portal-kde in der VM, ohne Plasma-Leiste): Shortcut-Dialog und Freigabedialog bestätigt, Live auf dem richtigen Monitor, Standbild und Fortsetzen mit Strg+Alt+F über die virtuelle Tastatur. KWin stürzte ohne GPU zweimal ab und lief danach mit `KWIN_DRM_USE_MODIFIERS=0` und `KWIN_DRM_NO_AMS=1` stabil.
-- KDE Plasma 5.27 (virtuell): Oberfläche und Freigabedialog funktionieren, es kam aber kein Bild an. Ob das am virtuellen KWin oder an BeamHold liegt, ist offen.
-- GNOME 46: Freigabedialog bestätigt, Live auf dem richtigen Monitor, Standbild und Fortsetzen über die Befehle `--freeze` und `--live`. GNOME 46 hat kein Portal für globale Shortcuts; die App weist auf `beamhold --toggle` hin.
-- Hyprland (VM): Live auf dem richtigen Monitor, Standbild und Fortsetzen mit Strg+Alt+F nach der Zeile aus der README. Das Auswahlfenster von Hyprland öffnete sich in der VM nicht und wurde durch eine feste Auswahl ersetzt.
-- Sway mit PipeWire und xdg-desktop-portal-wlr: 6 von 6 Starts mit Bild auf dem richtigen Monitor, auch bei einer auf 30 Hz begrenzten Aufnahme.
-- Unter Wayland ist der Mauszeiger auf keinem Desktop im Bild.
+- KDE Plasma 6.8 (VM, ohne Plasma-Leiste): Live auf dem richtigen Monitor mit Mauszeiger, Standbild und Fortsetzen mit Strg+Alt+F über die virtuelle Tastatur, ohne Bestätigung des Kürzels. Beim Beenden verschwindet der Eintrag. KWin lief ohne GPU nur mit `KWIN_DRM_USE_MODIFIERS=0` und `KWIN_DRM_NO_AMS=1` stabil.
+- KDE Plasma 5.27 (VM): wie Plasma 6. Vorher kam kein Bild an: KWin 5 kennzeichnet seinen gemeinsamen Speicher nicht als einblendbar, deshalb blieb er für PipeWire und Qt unlesbar. BeamHold blendet ihn jetzt selbst ein.
+- GNOME 46: Live, Standbild und Fortsetzen mit automatisch angelegtem Strg+Alt+F, Mauszeiger im Bild, Eintrag nach dem Beenden entfernt. Im Stand davor blieb das Beamerbild nach den ersten Bildern stehen, weil Qt das Ausgabefenster nach einer Verzögerung von 100 ms als verdeckt behandelte; der frühere Eintrag „Live“ zu GNOME war insofern falsch.
+- Hyprland (VM): Live mit Mauszeiger, Standbild und Fortsetzen mit automatisch gesetztem Strg+Alt+F, Bindung nach dem Beenden entfernt. Das Auswahlfenster von Hyprland öffnete sich in der VM nicht und wurde durch eine feste Auswahl ersetzt. Geprüft mit Lua-Konfiguration; die ältere Syntax nur in automatischen Tests.
+- Sway mit xdg-desktop-portal-wlr: Live auf dem richtigen Monitor. Ohne Mausgerät in der Testumgebung ließ sich der Zeiger dort nicht prüfen.
+- Bildfluss unter Sway, Quelle 1920×1080 mit ständig wechselndem Inhalt, Aufnahme auf 60 Hz begrenzt: 58,7 Bilder/s mit der eigenen Aufnahme, 24,4 mit der von Qt. Verzögerung vom Laptopbild zum Ausgabebild (30 Proben, Median): 44 ms statt 80 ms. Die Kopie eines Bildes dauert 1,7 ms.
+- In den VMs ohne Hardwarebeschleunigung hinkt das Ausgabebild mehrere Sekunden nach, abhängig von der Auflösung.
 - Installationsskript: Installation, Start und Deinstallation in einem leeren Benutzerordner.
 - NixOS: Paket mit `nixos-unstable` gebaut, unter X11 und in der NixOS-VM gestartet.
 - Arch: Paket mit `makepkg` unter Ubuntu gebaut, ohne Prüfung der Arch-Abhängigkeiten. Auf Arch nicht getestet.

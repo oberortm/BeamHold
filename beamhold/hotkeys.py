@@ -1,7 +1,7 @@
 """Native global keys. No keyboard hook, key logging or root permissions.
 
 Windows: RegisterHotKey. X11: passive XGrabKey on the root window.
-Wayland: XDG GlobalShortcuts portal; desktop command binding is a fallback.
+Wayland: KDE, GNOME and Hyprland get a native binding, others use the XDG GlobalShortcuts portal.
 """
 import asyncio
 import os
@@ -12,7 +12,8 @@ import time
 
 from PySide6.QtCore import QObject, Signal
 
-APP_ID = "io.beamhold.BeamHold"  # Name of the .desktop file.
+from .desktop_keys import GnomeKey, HyprlandKey, KdeKey, on_gnome, on_hyprland, on_kde
+from .portal import APP_ID, Portal
 
 
 def parse_shortcut(text):
@@ -66,7 +67,7 @@ class HotkeyService(QObject):
                 if sys.platform == "win32":
                     windows_key(sequence, cancel, fire, report)
                 elif sys.platform.startswith("linux") and wayland:
-                    asyncio.run(portal_key(sequence, cancel, fire, report))
+                    asyncio.run((kde_key if on_kde() else portal_key)(sequence, cancel, fire, report))
                 elif sys.platform.startswith("linux"):
                     x11_key(sequence, cancel, fire, report)
                 else:
@@ -82,7 +83,7 @@ class HotkeyService(QObject):
         if self.cancel:
             self.cancel.set()
         if self.worker:
-            self.worker.join(timeout=0.3)
+            self.worker.join(timeout=5)  # a desktop binding is removed here
         self.worker = None
 
 
@@ -165,100 +166,59 @@ def x11_key(sequence, cancel, fire, report):
         d.close()
 
 
-async def portal_key(sequence, cancel, fire, report):
-    from dbus_next import Message, MessageType, Variant
+async def kde_key(sequence, cancel, fire, report):
     from dbus_next.aio import MessageBus
-    import uuid
-
     bus = await MessageBus().connect()
-    session = None
-    pending = {}
-    token_root = "beamhold_" + uuid.uuid4().hex
-    sender = bus.unique_name.lstrip(":").replace(".", "_")
-    iface = "org.freedesktop.portal.GlobalShortcuts"
-    service = "org.freedesktop.portal.Desktop"
-
-    def handler(msg):
-        if msg.message_type != MessageType.SIGNAL:
-            return
-        if msg.interface == "org.freedesktop.portal.Request" and msg.member == "Response":
-            future = pending.get(msg.path)
-            if future and not future.done():
-                future.set_result(msg.body)
-        elif msg.interface == iface and msg.member == "Activated":
-            if len(msg.body) >= 2 and msg.body[0] == session and msg.body[1] == "toggle":
-                fire()
-        elif msg.interface == "org.freedesktop.portal.Session" and msg.member == "Closed" and msg.path == session:
-            report(False, "Shortcut-Freigabe wurde beendet. Shortcut erneut übernehmen.")
-            cancel.set()
-
-    async def call(path, interface, member, signature="", body=None):
-        reply = await asyncio.wait_for(bus.call(Message(destination=service, path=path, interface=interface, member=member, signature=signature, body=body or [])), 15)
-        if reply.message_type == MessageType.ERROR:
-            raise RuntimeError(reply.body[0] if reply.body else reply.error_name)
-        return reply
-
-    async def request(member, signature, body, token):
-        path = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
-        future = asyncio.get_running_loop().create_future()
-        pending[path] = future  # subscribe before method call: portals can reply immediately
-        reply = await call("/org/freedesktop/portal/desktop", iface, member, signature, body)
-        actual = reply.body[0]
-        if actual != path:
-            pending[actual] = future
-        try:
-            for _ in range(1200):
-                if future.done():
-                    code, result = future.result()
-                    if code:
-                        raise RuntimeError("Shortcut-Freigabe abgebrochen oder abgelehnt")
-                    return result
-                if cancel.is_set():
-                    break
-                await asyncio.sleep(0.1)
-            try:
-                await call(actual, "org.freedesktop.portal.Request", "Close")
-            except Exception:
-                pass
-            raise RuntimeError("Shortcut-Freigabe nicht abgeschlossen")
-        finally:
-            pending.pop(path, None)
-            pending.pop(actual, None)
-
     try:
-        bus.add_message_handler(handler)
-        # Narrow signal subscriptions; no polling or interception of other keys.
-        for signal_iface in (iface, "org.freedesktop.portal.Request", "org.freedesktop.portal.Session"):
-            reply = await bus.call(Message(destination="org.freedesktop.DBus", path="/org/freedesktop/DBus", interface="org.freedesktop.DBus", member="AddMatch", signature="s", body=[f"type='signal',sender='{service}',interface='{signal_iface}'"]))
-            if reply.message_type == MessageType.ERROR:
-                raise RuntimeError("Desktop-Schnittstelle nicht erreichbar")
-        # Current portals reject shortcuts from apps without an ID. Registration must
-        # be the first portal call and needs the installed .desktop file. Older
-        # portals lack this interface, so a failure alone is not fatal.
+        key = KdeKey(bus, fire)
+        await key.add(*parse_shortcut(sequence))
+        report(True, "Global aktiv (KDE) · " + sequence)
+        while not cancel.is_set():
+            await asyncio.sleep(0.05)
+        await key.remove()
+    finally:
+        bus.disconnect()
+
+
+async def portal_key(sequence, cancel, fire, report):
+    from dbus_next import Variant
+    aborted = "Shortcut-Freigabe abgebrochen oder abgelehnt"
+    portal = Portal("org.freedesktop.portal.GlobalShortcuts", cancel)
+
+    def activated(message):
+        if message.interface == portal.interface and message.member == "Activated" and message.body[:2] == [portal.session, "toggle"]:
+            fire()
+
+    portal.on_signal = activated
+    key = None
+    try:
+        await portal.connect()
         try:
-            await call("/org/freedesktop/portal/desktop", "org.freedesktop.host.portal.Registry", "Register", "sa{sv}", [APP_ID, {}])
+            await portal.call("Get", "ss", [portal.interface, "version"], interface="org.freedesktop.DBus.Properties")
         except RuntimeError:
-            pass
+            if not on_gnome():
+                raise RuntimeError("Dieser Desktop bietet keine globalen Shortcuts für Apps an") from None
+            key = GnomeKey(*parse_shortcut(sequence))
+            report(True, "Global aktiv (GNOME) · " + sequence)
+            await portal.wait()
+            return
         report(False, "Shortcut im Desktop-Dialog freigeben …")
-        # Plasma 5 stores the assigned key under the session token, so keep it stable.
-        token = token_root + "_create"
-        result = await request("CreateSession", "a{sv}", [{"handle_token": Variant("s", token), "session_handle_token": Variant("s", "beamhold")}], token)
-        session = result["session_handle"].value
-        token = token_root + "_bind"
-        result = await request("BindShortcuts", "oa(sa{sv})sa{sv}", [session, [["toggle", {"description": Variant("s", "BeamHold: Standbild / Live"), "preferred_trigger": Variant("s", portal_trigger(sequence))}]], "", {"handle_token": Variant("s", token)}], token)
+        await portal.create_session("beamhold", aborted)
+        shortcut = ["toggle", {"description": Variant("s", "BeamHold: Standbild / Live"),
+                               "preferred_trigger": Variant("s", portal_trigger(sequence))}]
+        result = await portal.request("BindShortcuts", "oa(sa{sv})sa{sv}", [portal.session, [shortcut], ""], {}, 120, aborted)
         shortcuts = result.get("shortcuts")
-        bound = shortcuts.value if shortcuts else []
-        toggle = next((item for item in bound if item[0] == "toggle"), None)
+        toggle = next((item for item in (shortcuts.value if shortcuts else []) if item[0] == "toggle"), None)
         if not toggle:
             raise RuntimeError("Desktop hat noch keine Taste zugewiesen. In den Systemeinstellungen festlegen und hier erneut übernehmen")
         description = toggle[1].get("trigger_description")
+        if on_hyprland():
+            key = HyprlandKey(*parse_shortcut(sequence))
         report(True, "Global aktiv (Wayland) · " + (description.value if description else sequence))
-        while not cancel.is_set():
-            await asyncio.sleep(0.1)
+        await portal.wait()
+        if portal.closed:
+            report(False, "Shortcut-Freigabe wurde beendet. Shortcut erneut übernehmen.")
     finally:
-        if session:
-            try:
-                await call(session, "org.freedesktop.portal.Session", "Close")
-            except Exception:
-                pass
-        bus.disconnect()
+        if key:
+            key.remove()
+        await portal.close()

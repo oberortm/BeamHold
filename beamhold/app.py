@@ -9,6 +9,9 @@ import time
 
 # Qt's FFmpeg backend provides QScreenCapture on supported desktop systems.
 os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
+# If a Wayland desktop once answers later than 100 ms, Qt treats the window as
+# hidden and never draws it again. The projector picture would silently stop.
+os.environ.setdefault("QT_WAYLAND_FRAME_CALLBACK_TIMEOUT", "-1")
 
 from PySide6.QtCore import (Qt, QObject, Signal, Slot, QTimer, QSettings,
                            QStandardPaths, QLockFile, QCoreApplication)
@@ -549,6 +552,8 @@ class MainWindow(QMainWindow):
         self.source_screen, self.target_screen = source, target
         self.protected_screen = self.screen() if self.wayland else source
         self.begin()
+        if self.wayland and self.start_wayland_capture():
+            return
         self.session = QMediaCaptureSession(self)
         self.capture = QScreenCapture(self)
         self.sink = QVideoSink(self)
@@ -556,13 +561,25 @@ class MainWindow(QMainWindow):
         self.session.setVideoSink(self.sink)
         self.sink.videoFrameChanged.connect(self.mailbox.put, Qt.ConnectionType.DirectConnection)
         self.capture.errorOccurred.connect(lambda error, message: self.fail("Bildschirmaufnahme fehlgeschlagen: " + message))
+        # Let a Wayland desktop choose screen and rate: Qt treats a maximum there as
+        # a fixed rate, so a 59.95 or 30 Hz source would fail to negotiate.
         if not self.wayland:
             self.capture.setScreen(source)
-        # PipeWire treats this as a fixed rate, so a 59.95 or 30 Hz source offered
-        # by the Wayland desktop would fail to negotiate. Let the desktop decide.
-        if not self.wayland and hasattr(self.capture, "setMaximumFrameRate"):
-            self.capture.setMaximumFrameRate(60.0)
+            if hasattr(self.capture, "setMaximumFrameRate"):
+                self.capture.setMaximumFrameRate(60.0)
         self.capture.start()
+
+    def start_wayland_capture(self):
+        """Capture including the pointer. Without its libraries, Qt's capture takes over."""
+        from .pipewire import WaylandCapture
+        try:
+            self.capture = WaylandCapture(self.mailbox.put, self)
+        except (OSError, ImportError) as exc:
+            print(f"BeamHold: Aufnahme ohne Mauszeiger: {exc}", file=sys.stderr)
+            return False
+        self.capture.failed.connect(lambda message: self.fail("Bildschirmaufnahme fehlgeschlagen: " + message))
+        self.capture.start()
+        return True
 
     def start_demo(self):
         if self.state.mode not in (Mode.STOPPED, Mode.ERROR):
@@ -684,14 +701,18 @@ class MainWindow(QMainWindow):
         if self.capture:
             capture, session, sink = self.capture, self.session, self.sink
             self.capture = self.session = self.sink = None
-            capture.errorOccurred.disconnect()
-            sink.videoFrameChanged.disconnect()
-            capture.stop()
-            session.setScreenCapture(None)
-            session.setVideoSink(None)
+            if session is None:
+                capture.failed.disconnect()
+                capture.stop()
+            else:
+                capture.errorOccurred.disconnect()
+                sink.videoFrameChanged.disconnect()
+                capture.stop()
+                session.setScreenCapture(None)
+                session.setVideoSink(None)
+                session.deleteLater()
+                sink.deleteLater()
             capture.deleteLater()
-            session.deleteLater()
-            sink.deleteLater()
         self.mailbox.clear()
 
     def stop(self, error=False, close_output=False):
@@ -779,7 +800,7 @@ class MainWindow(QMainWindow):
                 "source": screen_data(self.source_screen), "target": screen_data(self.target_screen),
                 "output_screen": screen_data(self.projector.screen()) if self.projector else None,
                 "output_visible": bool(self.projector and self.projector.isVisible()),
-                "cursor_embedded": bool(self.cursor_reader and not self.demo),
+                "cursor_embedded": not self.demo and bool(self.cursor_reader or getattr(self.capture, "cursor", False)),
                 "cursor_visible": self.cursor_compositor.cursor_visible and self.state.mode in (Mode.LIVE, Mode.FROZEN)}
 
     def command(self, cmd):

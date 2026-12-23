@@ -14,6 +14,7 @@ Sie stellen keine vorgetäuschte laufende Git-Aufzeichnung der Entwicklung dar.
 | 0.1.5 | Mauszeiger direkt in Videopixel zeichnen, Cursor-Fenster entfernen, andere laufende Versionen erkennen | Vollständiger Quellimport, Tag `v0.1.5`; lokale Tests bestanden, abschließender Beamer-Test ausstehend |
 | Unveröffentlicht | Linux: Platzierung und Mauszeiger auf X11, Aufnahme und Shortcut auf Wayland, Installationsskript, reparierte Arch-/Nix-Paketdateien | Commit auf Basis von 0.1.5; mit virtuellen Monitoren geprüft, Beamer-Test ausstehend |
 | Unveröffentlicht | Neue Oberfläche: Bild am Beamer mit Live, Standbild, Schwarz und Aus, eigene Einstellungen, dunkles Design | Unter Windows und Linux mit virtuellen Monitoren geprüft, Beamer-Test ausstehend |
+| Unveröffentlicht | Wayland: eigene PipeWire-Aufnahme mit Mauszeiger, Bild auch unter KDE Plasma 5, Beamerbild bleibt unter GNOME nicht mehr stehen, Strg+Alt+F ohne Einrichtung in KDE, GNOME und Hyprland | In virtuellen Umgebungen geprüft, Beamer-Test ausstehend |
 
 Quellarchive, Prüfsummen und Einschränkungen sind unter [history/](history/README.md)
 dokumentiert. Die Tags markieren die importierten Entwicklungsstände; Änderungen
