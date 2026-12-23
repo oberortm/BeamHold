@@ -22,7 +22,7 @@ Unter Windows wird der Mauszeiger direkt in die übertragenen Videobilder eingez
 
 Die direkte Einzeichnung benötigt eine Bildumwandlung und CPU-Bildkopie. Im lokalen Test lagen diese Schritte einschließlich Cursor-Erfassung bei einem Median von 16,4 ms pro Bild; das ist keine Messung der gesamten Beamer-Latenz. Unter Windows wird beim Start außerdem geprüft, ob noch ein anderer BeamHold-Build läuft. Eine alte Instanz wird nicht mehr stillschweigend übernommen.
 
-Unter Linux/X11 wird der Mauszeiger inzwischen ebenfalls eingezeichnet. Unter Wayland fordert Qt die Aufnahme ohne Zeiger an; dort ist er auf dem Beamer nicht zu sehen. Animierte Windows-Zeiger werden als statische Form dargestellt.
+Unter Linux/X11 wird der Mauszeiger inzwischen ebenfalls eingezeichnet. Unter Wayland zeichnet ihn der Desktop in die Aufnahme ein. Animierte Windows-Zeiger werden als statische Form dargestellt.
 
 ### Änderung in 0.1.3
 
@@ -137,11 +137,11 @@ Die App ist nicht an KDE gebunden:
 
 - **Windows:** `RegisterHotKey` registriert die gewählte Kombination systemweit.
 - **Linux/X11:** Die Kombination wird direkt über X11 registriert. Kein Root-Zugriff nötig.
-- **Linux/Wayland:** Bildschirmaufnahme über Qt, PipeWire und das ScreenCast-Portal; Shortcut über das GlobalShortcuts-Portal. Der Desktop zeigt dafür Freigabe-/Auswahldialoge. Die vom Desktop tatsächlich zugewiesene Kombination erscheint in der App.
+- **Linux/Wayland:** Bildschirmaufnahme über das ScreenCast-Portal und PipeWire; Shortcut über den Desktop (siehe unten) oder das GlobalShortcuts-Portal. Der Desktop zeigt dafür Freigabe-/Auswahldialoge. Die vom Desktop tatsächlich zugewiesene Kombination erscheint in der App.
 
-**Es gibt keine Zusicherung für jeden beliebigen Linux-Desktop.** Der Desktop muss Bildschirmfreigabe unterstützen und die Vollbildausgabe auf dem gewählten Monitor erlauben. Qt bezeichnet seine Wayland-Bildschirmaufnahme als experimentell. Die Quelle muss dort im Systemdialog ausgewählt werden; die App kann nicht prüfen, ob du dort versehentlich den Beamer gewählt hast. Immer den Laptop auswählen.
+**Es gibt keine Zusicherung für jeden beliebigen Linux-Desktop.** Der Desktop muss Bildschirmfreigabe unterstützen und die Vollbildausgabe auf dem gewählten Monitor erlauben. Die Quelle muss dort im Systemdialog ausgewählt werden; die App kann nicht prüfen, ob du dort versehentlich den Beamer gewählt hast. Immer den Laptop auswählen.
 
-Wenn der Desktop das GlobalShortcuts-Portal nicht unterstützt, in seinen Tastenkürzel-Einstellungen eine Kombination mit diesem Befehl verknüpfen:
+Wenn der Desktop keinen der unten genannten Wege unterstützt, in seinen Tastenkürzel-Einstellungen eine Kombination mit diesem Befehl verknüpfen:
 
 ```sh
 beamhold --toggle
@@ -157,16 +157,12 @@ Für diesen direkten Quellstart müssen die Python-/Qt-Abhängigkeiten installie
 
 Was das für die einzelnen Desktops bedeutet:
 
-- **KDE Plasma 6** fragt beim ersten Start nach dem Shortcut. Mit OK bestätigen, danach gilt Strg+Alt+F überall.
-- **KDE Plasma 5** vergibt die Taste nicht selbst. Sie wird einmal in den Systemeinstellungen festgelegt, danach in BeamHold erneut übernehmen.
-- **GNOME 46** kennt das Portal für Shortcuts nicht. Dort `beamhold --toggle` in den Tastatureinstellungen hinterlegen.
-- **Hyprland** meldet den Shortcut an, verknüpft aber keine Taste. In `hyprland.lua` ergänzen:
+- **KDE Plasma 5 und 6:** BeamHold trägt das Kürzel direkt bei KDE ein. Strg+Alt+F gilt sofort, ohne Dialog.
+- **GNOME 46** kennt das Portal für Shortcuts nicht. BeamHold legt dort ein eigenes Tastenkürzel in den Tastatureinstellungen an.
+- **Hyprland** verknüpft über das Portal keine Taste. BeamHold setzt die Bindung selbst. Eine eigene Bindung auf `io.beamhold.BeamHold:toggle` in der Hyprland-Konfiguration hat Vorrang.
+- **Sway** und andere Desktops ohne diese Wege: `beamhold --toggle` wie oben mit einer Taste verknüpfen.
 
-```lua
-hl.bind("CTRL + ALT + F", hl.dsp.global("io.beamhold.BeamHold:toggle"))
-```
-
-In der älteren `hyprland.conf` lautet die Zeile `bind = CTRL ALT, F, global, io.beamhold.BeamHold:toggle`.
+Diese Einträge bestehen nur, solange BeamHold läuft, und ersetzen keine vorhandene Belegung. Nach einem Absturz kann der Eintrag stehen bleiben; der nächste Start übernimmt ihn.
 
 Weitere lokale Befehle:
 
@@ -190,7 +186,7 @@ Freeze hält eine eigene Pixelkopie des zuletzt an die Ausgabe übergebenen Bild
 Eine bestimmte Ende-zu-Ende-Latenz oder ein exakt zur Tastendruckzeit bereits am Beamer ausgelesenes Bild ist nicht garantiert. Windows-/Desktop-Ausgabe, GPU und Beamer haben eigene Zeitabläufe. HDMI-Signale werden nicht hardwareseitig angehalten; die App zeigt ein Standbild in einem eigenen Vollbildfenster.
 
 - **Zwei getrennte Displays erforderlich.** Im Duplizieren-Modus können Laptop und Beamer nicht unabhängig dargestellt werden.
-- **Unter Wayland fehlt der Mauszeiger auf dem Beamer.** Qt fordert die Bildschirmaufnahme dort ohne Zeiger an und bietet keine Einstellung dafür. Unter Windows und X11 zeichnet BeamHold ihn ein. Wer den Zeiger braucht, meldet sich in einer X11-Sitzung an, falls der Desktop eine anbietet.
+- **Mauszeiger unter Wayland:** Der Desktop zeichnet ihn ein. Bietet sein Portal das nicht an oder fehlt `libpipewire`, bleibt der Zeiger auf dem Beamer unsichtbar.
 - Audio wird nicht eingefroren oder umgeleitet. Vorhandene HDMI-Audioausgabe kann weiterlaufen.
 - Aufnahmefehler schwärzen das Ausgabefenster. Displayänderungen stoppen die Aufnahme und erfordern einen Neustart der Projektion.
 - Ein Absturz, das Schließen des Ausgabefensters, Sperrbildschirm, Systemdialoge oder überlagernde Fenster können den erweiterten Desktop sichtbar machen. Das ist kein Sicherheitsmechanismus für vertrauliche Daten. Vor dem ersten echten Einsatz mit unkritischen Fenstern am Beamer prüfen.
