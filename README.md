@@ -155,6 +155,19 @@ Bei Start aus dem Quellordner stattdessen beispielsweise:
 
 Für diesen direkten Quellstart müssen die Python-/Qt-Abhängigkeiten installiert sein. Eine Desktop-Bindung kann mit `beamhold --no-hotkey` kombiniert werden, damit nicht zusätzlich die Portal-Registrierung startet.
 
+Was das für die einzelnen Desktops bedeutet:
+
+- **KDE Plasma 6** fragt beim ersten Start nach dem Shortcut. Mit OK bestätigen, danach gilt Strg+Alt+F überall.
+- **KDE Plasma 5** vergibt die Taste nicht selbst. Sie wird einmal in den Systemeinstellungen festgelegt, danach in BeamHold erneut übernehmen.
+- **GNOME 46** kennt das Portal für Shortcuts nicht. Dort `beamhold --toggle` in den Tastatureinstellungen hinterlegen.
+- **Hyprland** meldet den Shortcut an, verknüpft aber keine Taste. In `hyprland.lua` ergänzen:
+
+```lua
+hl.bind("CTRL + ALT + F", hl.dsp.global("io.beamhold.BeamHold:toggle"))
+```
+
+In der älteren `hyprland.conf` lautet die Zeile `bind = CTRL ALT, F, global, io.beamhold.BeamHold:toggle`.
+
 Weitere lokale Befehle:
 
 ```sh
@@ -177,6 +190,7 @@ Freeze hält eine eigene Pixelkopie des zuletzt an die Ausgabe übergebenen Bild
 Eine bestimmte Ende-zu-Ende-Latenz oder ein exakt zur Tastendruckzeit bereits am Beamer ausgelesenes Bild ist nicht garantiert. Windows-/Desktop-Ausgabe, GPU und Beamer haben eigene Zeitabläufe. HDMI-Signale werden nicht hardwareseitig angehalten; die App zeigt ein Standbild in einem eigenen Vollbildfenster.
 
 - **Zwei getrennte Displays erforderlich.** Im Duplizieren-Modus können Laptop und Beamer nicht unabhängig dargestellt werden.
+- **Unter Wayland fehlt der Mauszeiger auf dem Beamer.** Qt fordert die Bildschirmaufnahme dort ohne Zeiger an und bietet keine Einstellung dafür. Unter Windows und X11 zeichnet BeamHold ihn ein. Wer den Zeiger braucht, meldet sich in einer X11-Sitzung an, falls der Desktop eine anbietet.
 - Audio wird nicht eingefroren oder umgeleitet. Vorhandene HDMI-Audioausgabe kann weiterlaufen.
 - Aufnahmefehler schwärzen das Ausgabefenster. Displayänderungen stoppen die Aufnahme und erfordern einen Neustart der Projektion.
 - Ein Absturz, das Schließen des Ausgabefensters, Sperrbildschirm, Systemdialoge oder überlagernde Fenster können den erweiterten Desktop sichtbar machen. Das ist kein Sicherheitsmechanismus für vertrauliche Daten. Vor dem ersten echten Einsatz mit unkritischen Fenstern am Beamer prüfen.

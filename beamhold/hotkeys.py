@@ -240,8 +240,9 @@ async def portal_key(sequence, cancel, fire, report):
         except RuntimeError:
             pass
         report(False, "Shortcut im Desktop-Dialog freigeben …")
+        # Plasma 5 stores the assigned key under the session token, so keep it stable.
         token = token_root + "_create"
-        result = await request("CreateSession", "a{sv}", [{"handle_token": Variant("s", token), "session_handle_token": Variant("s", token_root)}], token)
+        result = await request("CreateSession", "a{sv}", [{"handle_token": Variant("s", token), "session_handle_token": Variant("s", "beamhold")}], token)
         session = result["session_handle"].value
         token = token_root + "_bind"
         result = await request("BindShortcuts", "oa(sa{sv})sa{sv}", [session, [["toggle", {"description": Variant("s", "BeamHold: Standbild / Live"), "preferred_trigger": Variant("s", portal_trigger(sequence))}]], "", {"handle_token": Variant("s", token)}], token)
@@ -249,7 +250,7 @@ async def portal_key(sequence, cancel, fire, report):
         bound = shortcuts.value if shortcuts else []
         toggle = next((item for item in bound if item[0] == "toggle"), None)
         if not toggle:
-            raise RuntimeError("Desktop hat keinen Shortcut zugewiesen")
+            raise RuntimeError("Desktop hat noch keine Taste zugewiesen. In den Systemeinstellungen festlegen und hier erneut übernehmen")
         description = toggle[1].get("trigger_description")
         report(True, "Global aktiv (Wayland) · " + (description.value if description else sequence))
         while not cancel.is_set():
