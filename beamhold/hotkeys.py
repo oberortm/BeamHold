@@ -12,6 +12,8 @@ import time
 
 from PySide6.QtCore import QObject, Signal
 
+APP_ID = "io.beamhold.BeamHold"  # Name of the .desktop file.
+
 
 def parse_shortcut(text):
     parts = text.split("+")
@@ -230,9 +232,17 @@ async def portal_key(sequence, cancel, fire, report):
             reply = await bus.call(Message(destination="org.freedesktop.DBus", path="/org/freedesktop/DBus", interface="org.freedesktop.DBus", member="AddMatch", signature="s", body=[f"type='signal',sender='{service}',interface='{signal_iface}'"]))
             if reply.message_type == MessageType.ERROR:
                 raise RuntimeError("Desktop-Schnittstelle nicht erreichbar")
+        # Current portals reject shortcuts from apps without an ID. Registration must
+        # be the first portal call and needs the installed .desktop file. Older
+        # portals lack this interface, so a failure alone is not fatal.
+        try:
+            await call("/org/freedesktop/portal/desktop", "org.freedesktop.host.portal.Registry", "Register", "sa{sv}", [APP_ID, {}])
+        except RuntimeError:
+            pass
         report(False, "Shortcut im Desktop-Dialog freigeben …")
+        # Plasma 5 stores the assigned key under the session token, so keep it stable.
         token = token_root + "_create"
-        result = await request("CreateSession", "a{sv}", [{"handle_token": Variant("s", token), "session_handle_token": Variant("s", token_root)}], token)
+        result = await request("CreateSession", "a{sv}", [{"handle_token": Variant("s", token), "session_handle_token": Variant("s", "beamhold")}], token)
         session = result["session_handle"].value
         token = token_root + "_bind"
         result = await request("BindShortcuts", "oa(sa{sv})sa{sv}", [session, [["toggle", {"description": Variant("s", "BeamHold: Standbild / Live"), "preferred_trigger": Variant("s", portal_trigger(sequence))}]], "", {"handle_token": Variant("s", token)}], token)
@@ -240,7 +250,7 @@ async def portal_key(sequence, cancel, fire, report):
         bound = shortcuts.value if shortcuts else []
         toggle = next((item for item in bound if item[0] == "toggle"), None)
         if not toggle:
-            raise RuntimeError("Desktop hat keinen Shortcut zugewiesen")
+            raise RuntimeError("Desktop hat noch keine Taste zugewiesen. In den Systemeinstellungen festlegen und hier erneut übernehmen")
         description = toggle[1].get("trigger_description")
         report(True, "Global aktiv (Wayland) · " + (description.value if description else sequence))
         while not cancel.is_set():

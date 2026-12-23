@@ -109,3 +109,29 @@ def test_windows_arrow_text_and_hand_have_visible_pixels_and_transparency(cursor
         for bitmap in (shape.mask, shape.color):
             if bitmap:
                 reader.gdi32.DeleteObject(bitmap)
+
+
+def test_x11_cursor_reads_shape_once_until_it_changes():
+    from beamhold.cursor import X11Cursor
+    app = QApplication.instance() or QApplication([])
+    events, reads = [], []
+
+    def shape(root):
+        reads.append(root)
+        return SimpleNamespace(width=2, height=1, xhot=1, yhot=0,
+                               cursor_image=[0xFFFF0000, 0x00000000])
+
+    reader = object.__new__(X11Cursor)
+    reader.root = "root"
+    reader.display = SimpleNamespace(pending_events=lambda: len(events),
+                                     next_event=events.pop, xfixes_get_cursor_image=shape)
+    reader.read_shape()
+    first = reader.sample()
+    assert first.image.pixelColor(0, 0) == QColor("red")
+    assert first.image.pixelColor(1, 0).alpha() == 0
+    assert first.hotspot == QPoint(1, 0)
+    reader.sample()
+    assert len(reads) == 1
+    events.append("shape changed")
+    reader.sample()
+    assert len(reads) == 2

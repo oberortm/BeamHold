@@ -1,9 +1,10 @@
-"""Windows cursor capture and composition into the transmitted video pixels."""
+"""Windows and X11 cursor capture and composition into the transmitted video pixels."""
 import sys
+from array import array
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, QRectF, QRect
-from PySide6.QtGui import QCursor, QImage, QPainter
+from PySide6.QtGui import QCursor, QGuiApplication, QImage, QPainter
 from PySide6.QtMultimedia import QVideoFrame
 
 
@@ -130,8 +131,49 @@ class WindowsCursor:
                     self.gdi32.DeleteObject(bitmap)
 
 
+class X11Cursor:
+    """Read the pointer shape through XFixes; X11 screen capture omits it."""
+    def __init__(self):
+        from Xlib import display
+        self.display = display.Display()
+        if not self.display.has_extension("XFIXES"):
+            self.display.close()
+            raise RuntimeError("XFIXES fehlt")
+        self.display.xfixes_query_version()
+        self.root = self.display.screen().root
+        self.display.xfixes_select_cursor_input(self.root, 1)  # shape changes
+        self.image, self.hotspot = QImage(), QPoint()
+        self.read_shape()
+
+    def read_shape(self):
+        shape = self.display.xfixes_get_cursor_image(self.root)
+        pixels = array("I", shape.cursor_image).tobytes()
+        self.image = QImage(pixels, shape.width, shape.height, shape.width * 4,
+                            QImage.Format.Format_ARGB32_Premultiplied).copy()
+        self.hotspot = QPoint(shape.xhot, shape.yhot)
+
+    def sample(self):
+        changed = False
+        while self.display.pending_events():
+            self.display.next_event()
+            changed = True
+        if changed:
+            self.read_shape()
+        if self.image.isNull():
+            return None
+        # QCursor.pos is in Qt logical coordinates, like QScreen.geometry.
+        return CursorSample(QCursor.pos(), self.image, self.hotspot)
+
+
 def cursor_provider():
-    return WindowsCursor() if sys.platform == "win32" else None
+    if sys.platform == "win32":
+        return WindowsCursor()
+    if sys.platform.startswith("linux") and QGuiApplication.platformName() == "xcb":
+        try:
+            return X11Cursor()
+        except Exception as exc:  # Mirroring still works without the pointer.
+            print(f"BeamHold: Mauszeiger nicht verfügbar: {exc}", file=sys.stderr)
+    return None  # On Wayland the portal embeds the pointer, if at all.
 
 
 def cursor_rect(sample, source_rect, frame_size, output_rect):
