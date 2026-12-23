@@ -69,7 +69,7 @@ sh packaging/install-linux.sh
 Das Skript legt BeamHold mit allen Python-Abhängigkeiten unter `~/.local/share/beamhold` ab und trägt die App ins App-Menü ein. Entfernen: `sh packaging/install-linux.sh --uninstall`. Benötigt wird Python 3.11 oder neuer. Unter Debian/Ubuntu fehlen auf schlanken Systemen eventuell:
 
 ```sh
-sudo apt install python3-venv libxcb-cursor0 libegl1 libpulse0
+sudo apt install python3-venv libxcb-cursor0 libegl1 libpulse0 libva-drm2 libva-x11-2
 ```
 
 Aktuelle Wayland-Portale erlauben den globalen Shortcut nur Apps mit installierter `.desktop`-Datei. Beim direkten Start aus dem Quellordner fehlt sie; das Skript und die Pakete für Arch und NixOS installieren sie mit.
