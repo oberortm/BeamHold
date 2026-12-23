@@ -8,8 +8,10 @@ import winreg
 from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtGui import QColor, QFontInfo, QGuiApplication, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
+
+from beamhold import theme
 
 EXE = str(Path(sys.argv[1]).resolve())
 SHOTS = Path("shots")
@@ -85,6 +87,10 @@ for screen in screens:
     print(screen.name(), screen.geometry(), screen.devicePixelRatio(), screen.model())
 if len(screens) < 2:
     sys.exit("Der zweite Monitor fehlt.")
+theme.prepare(app)
+for step in theme.TYPE:
+    info = QFontInfo(theme.font(step))
+    check(f"Schrift {step}", info.family().startswith("Geist"), info.family())
 primary = QGuiApplication.primaryScreen()
 source = primary.geometry()
 
