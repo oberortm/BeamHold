@@ -22,6 +22,9 @@ python3Packages.buildPythonApplication {
   nativeCheckInputs = [ python3Packages.pytestCheckHook ];
   preCheck = ''
     export QT_QPA_PLATFORM=offscreen
+    export QT_PLUGIN_PATH=${qt6.qtbase}/${qt6.qtbase.qtPluginPrefix}:${qt6.qtmultimedia}/${qt6.qtbase.qtPluginPrefix}
+    export QT_MEDIA_BACKEND=ffmpeg
+    export HOME=$TMPDIR
   '';
   pythonImportsCheck = [ "beamhold" ];
   meta = {

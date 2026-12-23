@@ -8,7 +8,7 @@ Das sichtbare Ergebnis ist wie beim Duplizieren. Technisch müssen die Anzeigen 
 
 ## Projektstatus
 
-Version 0.1.3 wurde vom Autor unter Windows mit einem EPSON-Beamer für Spiegelung und Freeze bestätigt. Die aktuelle Version 0.1.5 zeichnet zusätzlich den Mauszeiger direkt in die Videobilder ein; ihr abschließender Beamer-Test steht noch aus. 33 lokale Windows-Tests und ein Test des Windows-Pakets bestehen. Arch und NixOS haben Paketdateien, sind aber noch nicht praktisch validiert. Details: [TESTREPORT.md](TESTREPORT.md).
+Version 0.1.3 wurde vom Autor unter Windows mit einem EPSON-Beamer für Spiegelung und Freeze bestätigt. Die aktuelle Version 0.1.5 zeichnet zusätzlich den Mauszeiger direkt in die Videobilder ein; ihr abschließender Beamer-Test steht noch aus. 33 lokale Windows-Tests und ein Test des Windows-Pakets bestehen. Unter Linux sind Spiegelung und Freeze auf X11 sowie die Spiegelung auf Wayland mit zwei virtuellen Monitoren geprüft, noch nicht mit einem echten Beamer. Details: [TESTREPORT.md](TESTREPORT.md).
 
 Die sechs Entwicklungsstände haben jeweils einen eigenen Commit. Für 0.1.0 und 0.1.1 sind nur Artefakt-Nachweise erhalten; vollständige Quellstände beginnen mit 0.1.2. Die Historie wurde nachträglich importiert, ohne rückdatierte Commits. Siehe [Versionshistorie](CHANGELOG.md) und [Archivnachweise](history/README.md).
 
@@ -18,7 +18,7 @@ Unter Windows wird der Mauszeiger direkt in die übertragenen Videobilder eingez
 
 Die direkte Einzeichnung benötigt eine Bildumwandlung und CPU-Bildkopie. Im lokalen Test lagen diese Schritte einschließlich Cursor-Erfassung bei einem Median von 16,4 ms pro Bild; das ist keine Messung der gesamten Beamer-Latenz. Unter Windows wird beim Start außerdem geprüft, ob noch ein anderer BeamHold-Build läuft. Eine alte Instanz wird nicht mehr stillschweigend übernommen.
 
-Diese Ergänzung betrifft Windows. Unter Linux bleibt die Cursor-Darstellung des jeweiligen Aufnahme-Backends bestehen; eine neue Linux-Cursor-Erfassung ist in dieser Version nicht implementiert. Animierte Windows-Zeiger werden als statische Form dargestellt.
+Unter Linux/X11 wird der Mauszeiger inzwischen ebenfalls eingezeichnet. Unter Wayland fordert Qt die Aufnahme ohne Zeiger an; dort ist er auf dem Beamer nicht zu sehen. Animierte Windows-Zeiger werden als statische Form dargestellt.
 
 ### Änderung in 0.1.3
 
@@ -57,6 +57,22 @@ Das Ergebnis liegt unter `dist/BeamHold/BeamHold.exe`. Den gesamten Ordner einsc
 **Demo ohne Beamer** öffnet ein bewegtes Testbild mit Uhr. Es nimmt deinen Bildschirm nicht auf. Du kannst Freeze, Fortsetzen und Schwarzbild damit testen.
 
 **Schwarz** macht die Ausgabe schwarz. **Stoppen** beendet die Bildschirmaufnahme und schließt das Ausgabefenster. Beim Beenden der App wird auch das Ausgabefenster geschlossen. Dann erscheint wieder der normale erweiterte Desktop.
+
+## Linux: Installation für alle Distributionen
+
+Im Quellordner, ohne Root-Rechte:
+
+```sh
+sh packaging/install-linux.sh
+```
+
+Das Skript legt BeamHold mit allen Python-Abhängigkeiten unter `~/.local/share/beamhold` ab und trägt die App ins App-Menü ein. Entfernen: `sh packaging/install-linux.sh --uninstall`. Benötigt wird Python 3.11 oder neuer. Unter Debian/Ubuntu fehlen auf schlanken Systemen eventuell:
+
+```sh
+sudo apt install python3-venv libxcb-cursor0 libegl1 libpulse0
+```
+
+Aktuelle Wayland-Portale erlauben den globalen Shortcut nur Apps mit installierter `.desktop`-Datei. Beim direkten Start aus dem Quellordner fehlt sie; das Skript und die Pakete für Arch und NixOS installieren sie mit.
 
 ## Linux: Arch
 
@@ -109,7 +125,7 @@ xdg.portal.enable = true;
 xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-kde ];
 ```
 
-Das Beispiel nur in die eigene Konfiguration integrieren, wenn es dort noch nicht durch KDE oder andere Module abgedeckt wird. Für andere Desktops den passenden Portal-Dienst verwenden. Die Flake erzeugt beim ersten Aufruf ihre `flake.lock`; diese für spätere reproduzierbare Builds aufbewahren. Der Nix-Build wurde in dieser Umgebung nicht ausgeführt.
+Das Beispiel nur in die eigene Konfiguration integrieren, wenn es dort noch nicht durch KDE oder andere Module abgedeckt wird. Für andere Desktops den passenden Portal-Dienst verwenden. Die Flake erzeugt beim ersten Aufruf ihre `flake.lock`; diese für spätere reproduzierbare Builds aufbewahren. Der Nix-Build einschließlich der Tests läuft mit dem Kanal `nixos-unstable` durch.
 
 ## KDE, GNOME, Hyprland und andere Desktops
 
@@ -150,7 +166,7 @@ Die Befehle steuern nur die bereits laufende Instanz desselben Benutzers. Es wir
 
 ## Verzögerung und Grenzen
 
-BeamHold verwendet lokale Bildschirmaufnahme und direkte Videoausgabe. Es gibt keinen Netzwerkstream, Encoder oder absichtlich hinzugefügten Puffer. Neue Bilder werden in einer einzelnen Mailbox zusammengefasst, statt eine Warteschlange aufzubauen. Auf Qt-Versionen mit entsprechender API wird die Aufnahme auf höchstens 60 FPS begrenzt; die tatsächlich mögliche Rate hängt von Display, Desktop und Hardware ab.
+BeamHold verwendet lokale Bildschirmaufnahme und direkte Videoausgabe. Es gibt keinen Netzwerkstream, Encoder oder absichtlich hinzugefügten Puffer. Neue Bilder werden in einer einzelnen Mailbox zusammengefasst, statt eine Warteschlange aufzubauen. Unter Windows und X11 wird die Aufnahme auf Qt-Versionen mit entsprechender API auf höchstens 60 FPS begrenzt, unter Wayland bestimmt der Desktop die Rate; die tatsächlich mögliche Rate hängt von Display, Desktop und Hardware ab.
 
 Freeze hält eine eigene Pixelkopie des zuletzt an die Ausgabe übergebenen Bildes. Die Bildschirmaufnahme läuft intern weiter, sodass beim Fortsetzen direkt auf das neueste Bild gewechselt werden kann. Es werden keine Screenshots oder Videos gespeichert. Die Anzeige „neue Bilder/s“ kann auf einem unveränderten Desktop auf 0 sinken; das ist je nach Aufnahmeverfahren normal.
 
@@ -175,7 +191,7 @@ python -m pytest -q
 python -m beamhold --demo
 ```
 
-Windows-Paket erstellen: `packaging/build-windows.ps1` in einer Python-Umgebung ausführen. Der genaue ausgeführte Testumfang steht in **TESTREPORT.md**. Arch-/NixOS-Paketdateien sind mitgeliefert, aber noch nicht auf einem echten Linux-Desktop validiert.
+Windows-Paket erstellen: `packaging/build-windows.ps1` in einer Python-Umgebung ausführen. Der genaue ausgeführte Testumfang steht in **TESTREPORT.md**.
 
 ## Technische Quellen
 

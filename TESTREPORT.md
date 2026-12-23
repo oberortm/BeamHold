@@ -45,4 +45,15 @@ Alle alten BeamHold-Fenster schließen, 0.1.5 öffnen und die Versionsnummer in 
 
 ## Linux
 
-Arch-/NixOS-Paketdateien liegen bei. Linux/Wayland/X11 wurden hier nicht getestet. Die zusätzliche Cursor-Einzeichnung betrifft Windows; Linux verwendet weiterhin die Cursor-Darstellung seines Aufnahme-Backends.
+23. Dezember 2026 · Ubuntu 24.04 (Container, ohne GPU) · Python 3.13 · PySide6 6.12.1 · Stand nach 0.1.5
+
+Alle Prüfungen liefen mit zwei virtuellen Monitoren (1280×720 und 1920×1080). Ein echter Laptop mit Beamer unter Linux wurde noch nicht getestet.
+
+- Automatische Tests: 34 bestanden, 3 Windows-Tests übersprungen.
+- X11: je 12 Starts ohne Fenstermanager sowie mit Openbox, i3, Xfwm4 und Metacity. Ausgabe jedes Mal auf dem richtigen Monitor. Vorher scheiterten 9 von 12 (Openbox) beziehungsweise alle Starts (i3, Xfwm4).
+- X11: Strg+Alt+F über simulierte Tastendrücke, Standbild bei weiterlaufendem Laptop-Bildschirm, Fortsetzen und eingezeichneter Mauszeiger per Bildschirmfoto geprüft.
+- Wayland: Sway mit PipeWire und xdg-desktop-portal-wlr, 6 von 6 Starts mit Bild auf dem richtigen Monitor, auch bei einer auf 30 Hz begrenzten Aufnahme. Der Mauszeiger ist nicht im Bild.
+- Wayland-Shortcut: xdg-desktop-portal aus Ubuntu 24.04 und Version 1.22.1 mit simuliertem Desktop-Backend. KDE, GNOME und Hyprland wurden nicht getestet.
+- Installationsskript: Installation, Start und Deinstallation in einem leeren Benutzerordner.
+- NixOS: Paket mit `nixos-unstable` gebaut und unter X11 gestartet. Das ist kein Test auf einem vollständigen NixOS-System.
+- Arch: Paket mit `makepkg` unter Ubuntu gebaut, ohne Prüfung der Arch-Abhängigkeiten. Auf Arch nicht getestet.

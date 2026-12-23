@@ -145,3 +145,47 @@ def test_reversed_selection_cannot_cover_controller_screen(monkeypatch):
     assert window.projector is None
     assert "Bedienbildschirm" in window.failure
     window.close()
+
+
+def test_x11_output_is_not_managed_by_the_window_manager(monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+    app = QApplication.instance() or QApplication([])
+    bypass = Qt.WindowType.BypassWindowManagerHint
+    assert not Projector().windowFlags() & bypass
+    monkeypatch.setattr(QGuiApplication, "platformName", lambda: "xcb")
+    assert Projector().windowFlags() & bypass
+    assert not Projector(demo=True).windowFlags() & bypass
+
+
+def test_wayland_capture_leaves_the_frame_rate_to_the_desktop(monkeypatch):
+    from PySide6.QtCore import QObject, QRect, Signal
+    from PySide6.QtGui import QGuiApplication
+    from types import SimpleNamespace
+    from beamhold import app as module
+    rates = []
+
+    class Capture(QObject):
+        errorOccurred = Signal(object, str)
+        setScreen = start = stop = lambda self, *_: None
+
+        def setMaximumFrameRate(self, rate):
+            rates.append(rate)
+
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow(no_hotkey=True)
+    laptop = window.screen()
+    beamer = SimpleNamespace(geometry=lambda: QRect(10000, 0, 800, 600))
+    monkeypatch.setattr(QGuiApplication, "screens", lambda: [laptop, beamer])
+    monkeypatch.setattr(module, "QScreenCapture", Capture)
+    monkeypatch.setattr(module, "QMediaCaptureSession", lambda parent: SimpleNamespace(
+        setScreenCapture=lambda c: None, setVideoSink=lambda s: None, deleteLater=lambda: None))
+    window.target_combo.clear()
+    window.target_combo.addItem("beamer", beamer)
+    for wayland, expected in ((True, []), (False, [60.0])):
+        window.wayland = wayland
+        window.start_capture()
+        assert window.state.mode == Mode.STARTING
+        assert rates == expected
+        window.stop()
+    window.close()

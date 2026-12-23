@@ -17,3 +17,10 @@ def test_portal_key_mapping(shortcut, expected):
 def test_reject_unsupported_or_text_intercepting_shortcuts(shortcut):
     with pytest.raises(ValueError):
         parse_shortcut(shortcut)
+
+
+def test_app_id_matches_the_installed_desktop_file():
+    from pathlib import Path
+    from beamhold.hotkeys import APP_ID
+    packaging = Path(__file__).resolve().parents[1] / "packaging"
+    assert (packaging / f"{APP_ID}.desktop").is_file()

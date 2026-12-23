@@ -23,11 +23,9 @@ from PySide6.QtWidgets import (QApplication, QWidget, QMainWindow, QLabel, QPush
 
 from . import __version__
 from .model import Mode, ProjectionState
-from .hotkeys import HotkeyService, parse_shortcut
+from .hotkeys import APP_ID, HotkeyService, parse_shortcut
 from .control import SERVER_NAME, COMMANDS, send_command
 from .cursor import CursorCompositor, cursor_provider
-
-APP_ID = "io.beamhold.BeamHold"
 
 
 def icon(color="#82e4c4"):
@@ -89,7 +87,12 @@ class Projector(QWidget):
         self.placement_rejected = False
         self.setWindowTitle("BeamHold · Testausgabe" if demo else "BeamHold · Beamer")
         if not demo:
-            self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+            flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+            if QGuiApplication.platformName() == "xcb":
+                # X11 window managers may move, shrink or tile a managed window
+                # after it is mapped. The output must stay exactly on its monitor.
+                flags |= Qt.WindowType.BypassWindowManagerHint
+            self.setWindowFlags(flags)
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setStyleSheet("background: black;")
         self.video = QVideoWidget(self)
@@ -469,7 +472,9 @@ class MainWindow(QMainWindow):
         self.capture.errorOccurred.connect(lambda error, message: self.fail("Bildschirmaufnahme fehlgeschlagen: " + message))
         if not self.wayland:
             self.capture.setScreen(source)
-        if hasattr(self.capture, "setMaximumFrameRate"):
+        # PipeWire treats this as a fixed rate, so a 59.95 or 30 Hz source offered
+        # by the Wayland desktop would fail to negotiate. Let the desktop decide.
+        if not self.wayland and hasattr(self.capture, "setMaximumFrameRate"):
             self.capture.setMaximumFrameRate(60.0)
         self.capture.start()
 
@@ -710,7 +715,8 @@ class CommandServer(QObject):
             self.clients.add(socket)
             socket.readyRead.connect(lambda s=socket: self.read(s))
             socket.disconnected.connect(lambda s=socket: self.remove(s))
-            QTimer.singleShot(2000, socket.disconnectFromServer)
+            # The socket as context cancels the timeout once the client is gone.
+            QTimer.singleShot(2000, socket, socket.disconnectFromServer)
             if socket.bytesAvailable():
                 self.read(socket)
 

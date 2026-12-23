@@ -1,0 +1,5 @@
+# Shell-Code in diesen Dateien bricht mit Windows-Zeilenenden ab.
+*.nix text eol=lf
+*.sh text eol=lf
+*.desktop text eol=lf
+PKGBUILD text eol=lf

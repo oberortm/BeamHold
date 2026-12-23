@@ -12,6 +12,8 @@ import time
 
 from PySide6.QtCore import QObject, Signal
 
+APP_ID = "io.beamhold.BeamHold"  # Name of the .desktop file.
+
 
 def parse_shortcut(text):
     parts = text.split("+")
@@ -230,6 +232,13 @@ async def portal_key(sequence, cancel, fire, report):
             reply = await bus.call(Message(destination="org.freedesktop.DBus", path="/org/freedesktop/DBus", interface="org.freedesktop.DBus", member="AddMatch", signature="s", body=[f"type='signal',sender='{service}',interface='{signal_iface}'"]))
             if reply.message_type == MessageType.ERROR:
                 raise RuntimeError("Desktop-Schnittstelle nicht erreichbar")
+        # Current portals reject shortcuts from apps without an ID. Registration must
+        # be the first portal call and needs the installed .desktop file. Older
+        # portals lack this interface, so a failure alone is not fatal.
+        try:
+            await call("/org/freedesktop/portal/desktop", "org.freedesktop.host.portal.Registry", "Register", "sa{sv}", [APP_ID, {}])
+        except RuntimeError:
+            pass
         report(False, "Shortcut im Desktop-Dialog freigeben …")
         token = token_root + "_create"
         result = await request("CreateSession", "a{sv}", [{"handle_token": Variant("s", token), "session_handle_token": Variant("s", token_root)}], token)
