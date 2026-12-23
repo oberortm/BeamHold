@@ -38,7 +38,7 @@ def wait(seconds):
 
 def send(command):
     out = subprocess.run([EXE, "--" + command], capture_output=True, timeout=20).stdout
-    return json.loads(out) if out.strip() else {}
+    return json.loads(out.decode("mbcs")) if out.strip() else {}
 
 
 def keys(*codes):
